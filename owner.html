@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05060d">
+<title>سايبر ميلانو — لوحة المالك</title>
+<meta name="description" content="لوحة المالك — الأجهزة، الأسعار، نهاية اليوم، والأرباح.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff2ec4'/%3E%3Ctext x='32' y='44' font-family='monospace' font-size='34' font-weight='bold' text-anchor='middle' fill='%231a0016'%3EM%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+
+<div class="bg" aria-hidden="true">
+  <span class="orb orb-1"></span>
+  <span class="orb orb-2"></span>
+  <span class="orb orb-3"></span>
+</div>
+
+<!-- شاشة القفل -->
+<div class="gate" id="gate">
+  <div class="card gate-card">
+    <div class="logo">M</div>
+    <h2>لوحة المالك</h2>
+    <p>اكتب رقم الـ PIN عشان تدخل</p>
+    <input class="pin-input" id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="off">
+    <p class="gate-err" id="pinErr"></p>
+    <button class="btn btn-primary btn-block" id="pinBtn">دخول</button>
+    <p class="modal-note" id="pinHint"></p>
+    <p style="margin-top:14px"><a class="link-btn" href="index.html">رجوع لصفحة الموظف</a></p>
+  </div>
+</div>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <div class="logo">M</div>
+      <div class="brand-txt">
+        <h1 class="brand-name" data-cafe>سايبر ميلانو</h1>
+        <p class="brand-sub">CYBER MILANO · لوحة المالك</p>
+      </div>
+    </div>
+    <div class="topbar-tools">
+      <span class="pill"><span class="pill-dot"></span><b data-clock>--:--:--</b></span>
+      <span class="pill">الساعة <b data-rate>0.00</b> ج.م</span>
+      <a class="link-btn" href="index.html">صفحة الموظف</a>
+      <button class="link-btn" id="lockBtn" type="button">قفل</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <nav class="tabs" role="tablist">
+    <button class="tab on" data-tab="overview">نظرة عامة</button>
+    <button class="tab" data-tab="devices">الأجهزة</button>
+    <button class="tab" data-tab="price">سعر الساعة</button>
+    <button class="tab" data-tab="day">نهاية اليوم</button>
+    <button class="tab" data-tab="profits">الأرباح</button>
+    <button class="tab" data-tab="settings">الإعدادات</button>
+  </nav>
+
+  <!-- ============ نظرة عامة ============ -->
+  <section class="panel on" id="panel-overview">
+    <section class="stats">
+      <div class="card stat s-magenta">
+        <p class="stat-lbl">تحصيل اليوم</p>
+        <p class="stat-val"><span data-stat="revenue">0.00</span><small>ج.م</small></p>
+      </div>
+      <div class="card stat s-cyan">
+        <p class="stat-lbl">أجهزة شغالة</p>
+        <p class="stat-val" data-stat="busy">0</p>
+      </div>
+      <div class="card stat s-lime">
+        <p class="stat-lbl">جلسات النهارده</p>
+        <p class="stat-val" data-stat="sessions">0</p>
+      </div>
+      <div class="card stat s-amber">
+        <p class="stat-lbl">إجمالي الأرباح</p>
+        <p class="stat-val"><span data-stat="total">0.00</span><small>ج.م</small></p>
+      </div>
+    </section>
+
+    <div class="section-head">
+      <h2>الأجهزة الآن</h2>
+      <span class="section-note">تقدر تتابع الوقت وتنهي أي جلسة من هنا.</span>
+    </div>
+    <section class="devices" id="grid"></section>
+
+    <div class="section-head" style="margin-top:22px">
+      <h2>جلسات النهارده</h2>
+      <span class="section-note" data-today-note></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>الجهاز</th>
+            <th>النوع</th>
+            <th>من</th>
+            <th>إلى</th>
+            <th class="num">المدة</th>
+            <th class="num">المبلغ</th>
+          </tr>
+        </thead>
+        <tbody id="todayRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ الأجهزة ============ -->
+  <section class="panel" id="panel-devices">
+    <div class="card panel-card">
+      <h3>إضافة جهاز</h3>
+      <p class="hint">اكتب اسم الجهاز (مثلاً: جهاز 7 — VIP) واضغط إضافة.</p>
+      <div class="grid-2">
+        <label class="field"><span>اسم الجهاز</span>
+          <input id="devName" type="text" placeholder="جهاز 7" maxlength="30">
+        </label>
+        <label class="field"><span>ملاحظة (اختياري)</span>
+          <input id="devNote" type="text" placeholder="مثال: VIP — شاشة 144Hz" maxlength="40">
+        </label>
+      </div>
+      <button class="btn btn-primary" id="addDevBtn">إضافة الجهاز</button>
+    </div>
+
+    <div class="card panel-card">
+      <h3>أجهزة المكان</h3>
+      <p class="hint">حذف جهاز بيقفل أي جلسة شغالة عليه من غير تحصيل، فخلي بالك.</p>
+      <div class="dev-list" id="devList"></div>
+    </div>
+  </section>
+
+  <!-- ============ سعر الساعة ============ -->
+  <section class="panel" id="panel-price">
+    <div class="card panel-card">
+      <h3>سعر الساعة</h3>
+      <p class="hint">السعر ده بيتطبق على الجلسات الجديدة. الجلسة الشغالة بتكمل بسعرها اللي بدأت بيه.</p>
+      <label class="field"><span>سعر الساعة (ج.م)</span>
+        <input id="rateInput" type="number" inputmode="decimal" min="1" step="0.5">
+      </label>
+      <button class="btn btn-primary" id="saveRateBtn">حفظ السعر</button>
+    </div>
+
+    <div class="card panel-card">
+      <h3>إزاي بنحسب الكسر؟</h3>
+      <p class="hint">الحساب بالتناسب: (الدقايق ÷ 60) × سعر الساعة، وبعدين بيتقرّب لأقرب ربع جنيه (0.25 ج.م).</p>
+      <div class="calc-line"><span>نص ساعة من سعر 20</span><b>10.00 ج.م</b></div>
+      <div class="calc-line"><span>ربع ساعة من سعر 20</span><b>5.00 ج.م</b></div>
+      <div class="calc-line"><span>20 دقيقة من سعر 20</span><b>6.75 ج.م</b></div>
+      <div class="calc-line"><span>ساعة وربع من سعر 20</span><b>25.00 ج.م</b></div>
+    </div>
+  </section>
+
+  <!-- ============ نهاية اليوم ============ -->
+  <section class="panel" id="panel-day">
+    <div class="card panel-card">
+      <h3>نهاية اليوم</h3>
+      <p class="hint">اكتب قبض الموظفين والكهربا، والنظام هيخصمهم من تحصيل اليوم ويطلع صافي الربح بالتاريخ.</p>
+
+      <div class="calc-line"><span>تحصيل اليوم (<span data-day-date></span>)</span><b data-day-revenue>0.00 ج.م</b></div>
+
+      <div class="grid-2" style="margin-top:14px">
+        <label class="field"><span>قبض الموظفين (ج.م)</span>
+          <input id="empPay" type="number" inputmode="decimal" min="0" step="1" value="0">
+        </label>
+        <label class="field"><span>الكهربا (ج.م)</span>
+          <input id="elecPay" type="number" inputmode="decimal" min="0" step="1" value="0">
+        </label>
+      </div>
+      <label class="field"><span>مصاريف تانية (اختياري)</span>
+        <input id="otherPay" type="number" inputmode="decimal" min="0" step="1" value="0">
+      </label>
+
+      <div class="calc-line"><span>− قبض الموظفين</span><b data-day-emp>0.00 ج.م</b></div>
+      <div class="calc-line"><span>− الكهربا</span><b data-day-elec>0.00 ج.م</b></div>
+      <div class="calc-line"><span>− مصاريف تانية</span><b data-day-other>0.00 ج.م</b></div>
+      <div class="calc-line total"><span>صافي ربح اليوم</span><b data-day-net>0.00 ج.م</b></div>
+
+      <button class="btn btn-lime btn-block" id="closeDayBtn" style="margin-top:14px">تسجيل نهاية اليوم</button>
+      <p class="modal-note" id="dayNote"></p>
+    </div>
+  </section>
+
+  <!-- ============ الأرباح ============ -->
+  <section class="panel" id="panel-profits">
+    <div class="profit-hero">
+      <div>
+        <p class="lbl">إجمالي الأرباح (كل الأيام)</p>
+        <p class="val"><span data-stat="total2">0.00</span> <small>ج.م</small></p>
+      </div>
+      <div style="text-align:end">
+        <p class="lbl">عدد الأيام المسجلة</p>
+        <p class="val" style="font-size:20px"><span data-stat="daysCount">0</span></p>
+      </div>
+    </div>
+
+    <div class="days-list" id="daysList"></div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>التاريخ</th>
+            <th class="num">تحصيل</th>
+            <th class="num">موظفين</th>
+            <th class="num">كهربا</th>
+            <th class="num">تانية</th>
+            <th class="num">الصافي</th>
+          </tr>
+        </thead>
+        <tbody id="dayRows"></tbody>
+      </table>
+    </div>
+
+    <div class="row" style="margin-top:14px">
+      <button class="btn btn-danger" id="resetDaysBtn">تصفير الأرباح</button>
+      <span class="section-note">بيمسح جدول صافي الأرباح والإجمالي، وسجل الجلسات بيفضل زي ما هو.</span>
+    </div>
+  </section>
+
+  <!-- ============ الإعدادات ============ -->
+  <section class="panel" id="panel-settings">
+    <div class="card panel-card">
+      <h3>اسم المكان</h3>
+      <label class="field"><span>الاسم اللي يظهر فوق</span>
+        <input id="cafeInput" type="text" maxlength="30">
+      </label>
+      <button class="btn btn-primary" id="saveCafeBtn">حفظ الاسم</button>
+    </div>
+
+    <div class="card panel-card">
+      <h3>رقم دخول المالك (PIN)</h3>
+      <p class="hint">ده الرقم اللي بيفتح لوحة المالك. الافتراضي 1234.</p>
+      <div class="grid-2">
+        <label class="field"><span>PIN جديد</span>
+          <input id="pinNew" type="password" inputmode="numeric" maxlength="8" placeholder="••••">
+        </label>
+        <label class="field"><span>تأكيد PIN</span>
+          <input id="pinNew2" type="password" inputmode="numeric" maxlength="8" placeholder="••••">
+        </label>
+      </div>
+      <button class="btn btn-primary" id="savePinBtn">حفظ PIN</button>
+    </div>
+
+    <div class="card panel-card">
+      <h3>قاعدة بيانات Google Sheets</h3>
+      <p class="hint">
+        دلوقتي البيانات بتتخزن على الجهاز نفسه (localStorage). لما المكان يعمل إيميل، اتبع خطوات ملف
+        <b>README</b> وبعدها الصق رابط الـ Web App هنا، وشغّل «جوجل شيت» — وقتها المالك والموظف هيشوفوا نفس البيانات من أي جهاز.
+      </p>
+      <label class="field"><span>رابط Web App (Apps Script)</span>
+        <input id="sheetUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" dir="ltr">
+      </label>
+      <label class="field"><span>كلمة السر المشتركة (اختياري)</span>
+        <input id="sheetToken" type="text" placeholder="token" dir="ltr">
+      </label>
+      <label class="field"><span>مكان التخزين</span>
+        <select id="modeSel">
+          <option value="local">على الجهاز (localStorage)</option>
+          <option value="sheets">Google Sheets</option>
+        </select>
+      </label>
+      <div class="row">
+        <button class="btn btn-primary" id="saveSheetsBtn">حفظ الإعداد</button>
+        <button class="btn btn-ghost" id="testSheetsBtn">اختبار الاتصال</button>
+      </div>
+    </div>
+
+    <div class="card panel-card">
+      <h3>نسخة احتياطية</h3>
+      <p class="hint">نزّل ملف فيه كل البيانات، وتقدر ترجّعه في أي وقت أو على جهاز تاني.</p>
+      <div class="row">
+        <button class="btn btn-ghost" id="exportBtn">تنزيل نسخة</button>
+        <button class="btn btn-ghost" id="importBtn">استرجاع نسخة</button>
+        <input id="importFile" type="file" accept="application/json,.json" class="hidden">
+      </div>
+    </div>
+
+    <div class="card panel-card">
+      <h3>مسح كل البيانات</h3>
+      <p class="hint">بيرجّع النظام زي أول مرة: أجهزة افتراضية، مفيش جلسات، مفيش أرباح.</p>
+      <button class="btn btn-danger" id="wipeBtn">مسح شامل</button>
+    </div>
+  </section>
+
+  <section class="credit" aria-label="تصميم وبرمجة">
+    <p class="cb-lbl">تصميم وبرمجة النظام</p>
+    <p class="cb-eng"><a href="https://www.facebook.com/share/1HTcj4mazV/" target="_blank" rel="noopener">Eng Abdallh Tolpa</a></p>
+    <p class="cb-name">
+      <a class="cb-brand" href="https://www.tiktok.com/@artshot4" target="_blank" rel="noopener">Art Shot</a>
+      <a class="cb-fb" href="https://www.facebook.com/share/1HTcj4mazV/" target="_blank" rel="noopener" aria-label="فيسبوك Art Shot">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7H7.9V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.4h-1.2c-1.2 0-1.6.8-1.6 1.6V12h2.7l-.4 2.9h-2.3v7A10 10 0 0 0 22 12z"/></svg>
+      </a>
+    </p>
+    <p class="cb-sub">دعاية وإعلان · مواقع · مطبوعات</p>
+    <div class="cb-nums">
+      <a href="tel:01113825643">01113825643</a>
+      <a href="tel:01226993212">01226993212</a>
+    </div>
+  </section>
+
+  <p class="foot-note">سايبر ميلانو · نظام إدارة الأجهزة والأرباح</p>
+</main>
+
+<script src="assets/data.js"></script>
+<script src="assets/core.js"></script>
+<script src="assets/owner.js"></script>
+</body>
+</html>
