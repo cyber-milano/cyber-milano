@@ -21,6 +21,7 @@
       bindDay();
       bindProfits();
       bindSettings();
+      bindLog();
 
       renderAll();
       setInterval(tick, 1000);
@@ -30,11 +31,17 @@
         if (grid.__render) grid.__render();
       });
 
+      DB.onStatus(paintSync);
+
       DB.onError(function (err) {
         App.toast('مشكلة في الحفظ: ' + (err && err.message ? err.message : 'غير معروف'), 'warn');
       });
 
-      DB.startPolling(15000);
+      DB.startPolling(20000);
+
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) { App.paintAll(); DB.syncNow(); }
+      });
     });
   });
 
@@ -120,6 +127,9 @@
     setText('[data-today-note]', entries.length ? 'إجمالي النهارده ' + App.fmtMoney(revenue) + ' ' + settings.currency : 'لسه مفيش جلسات خلصت النهارده');
 
     renderToday(entries, settings);
+    renderSummary();
+    renderLog();
+    renderBackupInfo();
     renderDevList();
     renderDays(settings);
     renderDayPanel(revenue, settings);
@@ -364,8 +374,7 @@
     document.getElementById('saveCafeBtn').addEventListener('click', function () {
       var v = document.getElementById('cafeInput').value.trim();
       if (!v) { App.toast('اكتب اسم المكان', 'warn'); return; }
-      DB.state.settings.cafeName = v;
-      DB.commit();
+      Store.setSetting('cafeName', v);
       App.toast('تم حفظ الاسم');
     });
 
@@ -374,8 +383,7 @@
       var b = document.getElementById('pinNew2').value.trim();
       if (a.length < 4) { App.toast('PIN لازم 4 أرقام على الأقل', 'warn'); return; }
       if (a !== b) { App.toast('الرقمين مش زي بعض', 'warn'); return; }
-      DB.state.settings.pin = a;
-      DB.commit();
+      Store.setSetting('pin', a);
       document.getElementById('pinNew').value = '';
       document.getElementById('pinNew2').value = '';
       App.toast('تم تغيير PIN');
@@ -386,8 +394,8 @@
       var token = document.getElementById('sheetToken').value.trim();
       if (!url) { App.toast('حط رابط الـ Web App الأول', 'warn'); return; }
       DB.setMode('sheets', url, token);
-      DB.commit();                 // يرفع الحالة الحالية على الشيت
-      DB.startPolling(15000);
+      DB.syncNow();                // يرفع الحالة الحالية على الشيت
+      DB.startPolling(20000);
       App.toast('تم الحفظ — البيانات على جوجل شيت');
     });
 
@@ -454,6 +462,159 @@
         }
       });
     });
+  }
+
+  /* ============================ السجل ============================ */
+
+  var logFilter = { date: App.dayKey(Date.now()), device: '', q: '' };
+
+  function bindLog() {
+    var dateEl = document.getElementById('logDate');
+    var devEl = document.getElementById('logDevice');
+    var qEl = document.getElementById('logSearch');
+
+    if (dateEl) {
+      dateEl.value = logFilter.date;
+      dateEl.addEventListener('change', function () { logFilter.date = dateEl.value; renderLog(); });
+    }
+    if (devEl) {
+      devEl.addEventListener('change', function () { logFilter.device = devEl.value; renderLog(); });
+    }
+    if (qEl) {
+      qEl.addEventListener('input', function () { logFilter.q = qEl.value.trim(); renderLog(); });
+    }
+
+    var allBtn = document.getElementById('logAllBtn');
+    if (allBtn) {
+      allBtn.addEventListener('click', function () {
+        logFilter.date = '';
+        if (dateEl) dateEl.value = '';
+        renderLog();
+      });
+    }
+
+    var csvBtn = document.getElementById('logCsvBtn');
+    if (csvBtn) csvBtn.addEventListener('click', exportLogCsv);
+  }
+
+  function filteredEntries() {
+    var list = DB.state.ledger.slice();
+    if (logFilter.date) list = list.filter(function (e) { return e.day === logFilter.date; });
+    if (logFilter.device) list = list.filter(function (e) { return e.deviceId === logFilter.device; });
+    if (logFilter.q) {
+      var q = logFilter.q.toLowerCase();
+      list = list.filter(function (e) {
+        return String(e.deviceName || '').toLowerCase().indexOf(q) >= 0 ||
+               String(e.day || '').indexOf(q) >= 0;
+      });
+    }
+    return list;
+  }
+
+  function renderLog() {
+    var body = document.getElementById('logRows');
+    if (!body) return;
+    var sel = document.getElementById('logDevice');
+    if (sel) {
+      var cur = sel.value;
+      var devices = DB.state.devices;
+      sel.innerHTML = '<option value="">كل الأجهزة</option>' + devices.map(function (d) {
+        return '<option value="' + d.id + '">' + App.escapeHtml(d.name) + '</option>';
+      }).join('');
+      sel.value = cur;
+    }
+
+    var list = filteredEntries();
+    var shown = list.slice(0, 200);
+    var total = list.reduce(function (a, e) { return a + (Number(e.amount) || 0); }, 0);
+    var mins = list.reduce(function (a, e) { return a + (Number(e.minutes) || 0); }, 0);
+
+    setText('[data-log-count]', String(list.length));
+    setText('[data-log-total]', App.fmtMoney(total));
+    setText('[data-log-minutes]', App.fmtDuration(mins));
+
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="7"><div class="empty">مفيش جلسات مطابقة للفلتر ده</div></td></tr>';
+      return;
+    }
+
+    body.innerHTML = shown.map(function (e) {
+      return '<tr>' +
+        '<td>' + App.dayLabel(e.day) + '</td>' +
+        '<td>' + App.escapeHtml(e.deviceName) + '</td>' +
+        '<td>' + (e.mode === 'timed' ? 'محدد ' + (e.plannedMin || '') + 'د' : 'مفتوح') + '</td>' +
+        '<td class="num">' + hm(e.startedAt) + '</td>' +
+        '<td class="num">' + hm(e.endedAt) + '</td>' +
+        '<td class="num">' + Math.round(e.minutes) + ' د</td>' +
+        '<td class="num">' + App.fmtMoney(e.amount) + '</td>' +
+        '</tr>';
+    }).join('') + (list.length > shown.length
+      ? '<tr><td colspan="7"><div class="empty">بيتم عرض أول 200 جلسة — استخدم الفلتر لتضييق النتيجة</div></td></tr>'
+      : '');
+  }
+
+  function exportLogCsv() {
+    var list = filteredEntries();
+    if (!list.length) { App.toast('مفيش جلسات تتصدر', 'warn'); return; }
+    var head = ['التاريخ', 'الجهاز', 'النوع', 'من', 'إلى', 'الدقايق', 'سعر الساعة', 'المبلغ'];
+    var rows = list.map(function (e) {
+      return [e.day, e.deviceName, e.mode === 'timed' ? 'محدد' : 'مفتوح',
+        hm(e.startedAt), hm(e.endedAt), Math.round(e.minutes), e.rate, e.amount];
+    });
+    var csv = '\ufeff' + [head].concat(rows).map(function (r) { return r.join(','); }).join('\n');
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'cyber-milano-log-' + (logFilter.date || 'all') + '.csv';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    App.toast('تم تصدير ' + list.length + ' جلسة');
+  }
+
+  /* ============================ الملخص والنسخ ============================ */
+
+  function renderSummary() {
+    var sum = Store.daySummary(App.dayKey(Date.now()));
+    setText('[data-sum="sessions"]', String(sum.sessions));
+    setText('[data-sum="avg"]', sum.sessions ? App.fmtDuration(sum.avgMinutes) : '—');
+    setText('[data-sum="busiest"]', sum.busiest ? sum.busiest.name : '—');
+    setText('[data-sum="busiest-min"]', sum.busiest ? App.fmtDuration(sum.busiest.minutes) : '—');
+  }
+
+  function renderBackupInfo() {
+    var last = DB.state.meta && DB.state.meta.lastBackup;
+    var el = document.getElementById('backupInfo');
+    if (el) {
+      el.textContent = last
+        ? 'آخر نسخة احتياطية على الشيت: ' + App.dayLabel(last) + ' (بتتحدث تلقائيًا كل يوم)'
+        : 'النسخة الاحتياطية اليومية هتتعمل أول مزامنة النهارده.';
+    }
+  }
+
+  /* مؤشر الحالة */
+  function paintSync(st) {
+    var pill = document.getElementById('syncPill');
+    if (!pill) return;
+    var txt = pill.querySelector('[data-sync-text]');
+    var label, cls;
+    if (!st.online) {
+      label = st.pending ? 'من غير نت · ' + st.pending + ' مستنية' : 'من غير نت';
+      cls = 'is-offline';
+    } else if (st.syncing) {
+      label = 'بيزامن…';
+      cls = 'is-syncing';
+    } else if (st.pending) {
+      label = st.pending + ' عملية مستنية';
+      cls = 'is-pending';
+    } else {
+      label = 'متصل';
+      cls = 'is-online';
+    }
+    pill.className = 'pill sync-pill ' + cls;
+    if (txt) txt.textContent = label;
+    pill.title = st.lastSyncAt
+      ? 'آخر مزامنة: ' + new Date(st.lastSyncAt).toLocaleTimeString('ar-EG')
+      : 'لسه ما اتزامنتش';
   }
 
   /* ============================ أدوات ============================ */

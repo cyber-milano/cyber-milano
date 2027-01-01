@@ -1,33 +1,39 @@
 /**
  * سايبر ميلانو — جسر Google Sheets (Apps Script)
  * ------------------------------------------------------------------
- * طريقة التركيب:
- *  1) اعمل Google Sheet جديد باسم «سايبر ميلانو».
- *  2) من القايمة: Extensions ← Apps Script.
- *  3) امسح اللي موجود والصق الكود ده كله.
- *  4) غيّر TOKEN تحت لأي كلمة سر تختارها (ونفس الكلمة تكتبها في الإعدادات).
- *  5) Deploy ← New deployment ← Web app
- *       Execute as: Me
- *       Who has access: Anyone
- *  6) انسخ رابط الـ /exec وحطه في تاب «الإعدادات» في الموقع.
+ * النسخة دي بتدعم «طابور العمليات» بتاع الموقع:
+ *  • action=ops  → بيستقبل عمليات (تشغيل/إنهاء/إضافة جهاز…) ويطبقها
+ *                  على الحالة المحفوظة، ومستحيل يطبق نفس العملية مرتين
+ *                  (كل عملية ليها id والسيرفر بيسجل آخر 400 id).
+ *  • action=put  → استبدال الحالة بالكامل (استرجاع نسخة / مسح شامل).
+ *  • action=get  → قراءة الحالة.
+ * وبيضيف كمان:
+ *  • شيت «الجلسات» — سجل مقروء لكل جلسة (أبجريد فقط، مش بيعيد كتابة).
+ *  • شيت «النسخ»   — نسخة احتياطية يومية كاملة، آخر 30 يوم.
  *
- * ملاحظة: البيانات بتتخزن كنص JSON مقسّم على خلايا عمود A (كل خلية 40,000 حرف)
- * عشان نتجنب حد الـ 50,000 حرف في الخلية الواحدة.
+ * التركيب: Extensions ← Apps Script ← الصق الكود ← Deploy ← Manage
+ * deployments ← تعديل النسخة الحالية ← Version: New version ← Deploy.
  */
 
-var TOKEN = 'MILANO-2027';          // غيّرها
+var TOKEN = 'MILANO-2027';          // نفس الكلمة اللي في إعدادات الموقع
 var STATE_SHEET = 'state';
 var DAYS_SHEET = 'الأيام';
+var LEDGER_SHEET = 'الجلسات';
+var BACKUP_SHEET = 'النسخ';
 var CHUNK = 40000;
 var MAX_ROWS = 60;
+var APPLIED_KEEP = 400;
+var BACKUP_DAYS = 30;
+
+/* ================================ المداخل ================================ */
 
 function doGet(e) {
   var action = (e && e.parameter && e.parameter.action) || 'get';
   if (action === 'get') {
-    return json({ ok: true, state: readState() });
+    return json({ ok: true, state: readState(), serverTime: Date.now() });
   }
   if (action === 'ping') {
-    return json({ ok: true, pong: true });
+    return json({ ok: true, pong: true, serverTime: Date.now() });
   }
   return json({ ok: false, error: 'unknown action' });
 }
@@ -38,14 +44,141 @@ function doPost(e) {
   if (TOKEN && body.token !== TOKEN) {
     return json({ ok: false, error: 'bad token' });
   }
-  if (body.action === 'put' && body.state) {
-    writeState(body.state);
-    return json({ ok: true });
+
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(20000); } catch (err) { return json({ ok: false, error: 'busy' }); }
+
+  try {
+    if (body.action === 'put' && body.state) {
+      writeState(body.state);
+      return json({ ok: true, state: body.state });
+    }
+
+    if (body.action === 'ops') {
+      var state = readState() || {};
+      state = ensureShape(state);
+      var applied = state.meta.appliedOps || [];
+      var seen = {};
+      for (var s = 0; s < applied.length; s++) seen[applied[s]] = true;
+
+      var ops = body.ops || [];
+      var done = [];
+      for (var i = 0; i < ops.length; i++) {
+        var op = ops[i];
+        if (!op || !op.id || seen[op.id]) continue;
+        state = applyOp(state, op);
+        seen[op.id] = true;
+        done.push(op.id);
+      }
+
+      if (done.length) {
+        state.meta.appliedOps = (state.meta.appliedOps || []).concat(done);
+        if (state.meta.appliedOps.length > APPLIED_KEEP) {
+          state.meta.appliedOps = state.meta.appliedOps.slice(-APPLIED_KEEP);
+        }
+        writeState(state);
+      }
+      return json({ ok: true, applied: done, state: state, serverTime: Date.now() });
+    }
+
+    return json({ ok: false, error: 'unknown action' });
+  } finally {
+    try { lock.releaseLock(); } catch (err) {}
   }
-  return json({ ok: false, error: 'unknown action' });
 }
 
-/* ------------------------------ قراءة ------------------------------ */
+/* ================================ الحالة ================================ */
+
+function ensureShape(state) {
+  if (!state || typeof state !== 'object') state = {};
+  if (!state.settings) state.settings = {};
+  if (!state.devices) state.devices = [];
+  if (!state.sessions) state.sessions = {};
+  if (!state.ledger) state.ledger = [];
+  if (!state.days) state.days = [];
+  if (!state.meta) state.meta = {};
+  if (!state.meta.appliedOps) state.meta.appliedOps = [];
+  return state;
+}
+
+/** نفس دالة applyOp اللي في assets/data.js — لازم يفضلوا متطابقين */
+function applyOp(state, op) {
+  state = ensureShape(state);
+  var i, j, rec;
+
+  switch (op.type) {
+    case 'session.start':
+      if (state.sessions[op.deviceId]) break;
+      state.sessions[op.deviceId] = {
+        deviceId: op.deviceId,
+        mode: op.mode === 'timed' ? 'timed' : 'open',
+        startedAt: Number(op.startedAt) || Date.now(),
+        plannedMin: op.mode === 'timed' ? Math.max(1, Math.round(Number(op.plannedMin) || 0)) : null,
+        rate: Number(op.rate) || 0,
+        by: op.client || ''
+      };
+      break;
+
+    case 'session.end':
+      rec = op.entry;
+      if (!rec || !rec.id) break;
+      var exists = false;
+      for (i = 0; i < state.ledger.length; i++) { if (state.ledger[i].id === rec.id) { exists = true; break; } }
+      if (!exists) state.ledger.unshift(rec);
+      delete state.sessions[rec.deviceId];
+      break;
+
+    case 'session.cancel':
+      delete state.sessions[op.deviceId];
+      break;
+
+    case 'session.extend':
+      var ses = state.sessions[op.deviceId];
+      if (ses && ses.mode === 'timed') {
+        ses.plannedMin = Math.max(1, (Number(ses.plannedMin) || 0) + (Number(op.minutes) || 0));
+      }
+      break;
+
+    case 'device.add':
+      if (op.device && op.device.id) {
+        var has = false;
+        for (i = 0; i < state.devices.length; i++) { if (state.devices[i].id === op.device.id) { has = true; break; } }
+        if (!has) state.devices.push(op.device);
+      }
+      break;
+
+    case 'device.remove':
+      state.devices = state.devices.filter(function (d) { return d.id !== op.deviceId; });
+      delete state.sessions[op.deviceId];
+      break;
+
+    case 'device.rename':
+      state.devices.forEach(function (d) { if (d.id === op.deviceId) d.name = op.name; });
+      break;
+
+    case 'settings.set':
+      var allow = ['cafeName', 'hourlyRate', 'currency', 'roundingStep', 'pin', 'minCharge'];
+      var vals = op.values || {};
+      Object.keys(vals).forEach(function (k) {
+        if (allow.indexOf(k) >= 0) state.settings[k] = vals[k];
+      });
+      break;
+
+    case 'day.close':
+      rec = op.record;
+      if (!rec || !rec.date) break;
+      j = -1;
+      for (i = 0; i < state.days.length; i++) { if (state.days[i].date === rec.date) { j = i; break; } }
+      if (j >= 0) state.days[j] = rec; else state.days.push(rec);
+      state.days.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+      break;
+
+    case 'days.reset':
+      state.days = [];
+      break;
+  }
+  return state;
+}
 
 function readState() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -65,28 +198,36 @@ function readState() {
   try { return JSON.parse(raw); } catch (err) { return null; }
 }
 
-/* ------------------------------ كتابة ------------------------------ */
-
 function writeState(state) {
+  state = ensureShape(state);
+  appendLedger(state);      // بيحدّث meta.ledgerWritten
+  maybeBackup(state);       // بيحدّث meta.lastBackup
+  writeStateSheet(state);
+  writeDaysIfChanged(state);
+}
+
+function writeStateSheet(state) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(STATE_SHEET) || ss.insertSheet(STATE_SHEET);
 
   var raw = JSON.stringify(state);
   var chunks = [];
-  for (var i = 0; i < raw.length; i += CHUNK) {
-    chunks.push([raw.substr(i, CHUNK)]);
-  }
+  for (var i = 0; i < raw.length; i += CHUNK) chunks.push([raw.substr(i, CHUNK)]);
   if (!chunks.length) chunks = [['']];
 
   sh.clear();
   sh.getRange(1, 1, chunks.length, 1).setValues(chunks);
   sh.getRange(chunks.length + 1, 1, Math.max(1, MAX_ROWS - chunks.length), 1).clearContent();
-
-  writeDays(state.days || []);
 }
 
-/** نسخة مقروءة من الأيام لصاحب المحل */
-function writeDays(days) {
+/* ------------------------------ الأيام ------------------------------ */
+
+function writeDaysIfChanged(state) {
+  var days = state.days || [];
+  var sig = JSON.stringify(days);
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('daysSig') === sig) return;
+
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(DAYS_SHEET) || ss.insertSheet(DAYS_SHEET);
 
@@ -99,7 +240,85 @@ function writeDays(days) {
     });
     sh.getRange(2, 1, rows.length, 6).setValues(rows);
   }
+  props.setProperty('daysSig', sig);
 }
+
+/* ------------------------------ سجل الجلسات ------------------------------ */
+
+function appendLedger(state) {
+  var ledger = state.ledger || [];
+  var written = Number(state.meta.ledgerWritten || 0);
+  if (ledger.length <= written) { state.meta.ledgerWritten = Math.min(written, ledger.length); return; }
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(LEDGER_SHEET) || ss.insertSheet(LEDGER_SHEET);
+
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, 9).setValues([['التاريخ', 'اليوم', 'الجهاز', 'النوع', 'البداية', 'النهاية', 'الدقايق', 'سعر الساعة', 'المبلغ']]);
+    sh.setFrozenRows(1);
+  }
+
+  // الجلسات الجديدة بتتضاف في أول المصفوفة، فبنكتب من الأقدم للأحدث
+  var fresh = ledger.slice(0, ledger.length - written).slice().reverse();
+  var rows = fresh.map(function (e) {
+    return [
+      e.day || '',
+      e.day || '',
+      e.deviceName || e.deviceId || '',
+      e.mode === 'timed' ? 'محدد ' + (e.plannedMin || '') + ' د' : 'مفتوح',
+      timeOf(e.startedAt),
+      timeOf(e.endedAt),
+      Math.round(Number(e.minutes) || 0),
+      Number(e.rate) || 0,
+      Number(e.amount) || 0
+    ];
+  });
+  if (rows.length) {
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, 9).setValues(rows);
+  }
+  state.meta.ledgerWritten = ledger.length;
+}
+
+function timeOf(ts) {
+  if (!ts) return '';
+  try {
+    return Utilities.formatDate(new Date(ts), Session.getScriptTimeZone(), 'HH:mm');
+  } catch (err) { return ''; }
+}
+
+/* ------------------------------ النسخة الاحتياطية ------------------------------ */
+
+function maybeBackup(state) {
+  var today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  if (state.meta.lastBackup === today) return;
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(BACKUP_SHEET) || ss.insertSheet(BACKUP_SHEET);
+
+  var existing = [];
+  var lastRow = sh.getLastRow();
+  if (lastRow > 0) {
+    existing = sh.getRange(1, 1, lastRow, 3).getValues();
+  }
+
+  var cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - BACKUP_DAYS);
+  var cutoffKey = Utilities.formatDate(cutoff, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+
+  var kept = existing.filter(function (r) { return r[0] && String(r[0]) >= cutoffKey; });
+
+  var raw = JSON.stringify(state);
+  var chunks = [];
+  for (var i = 0; i < raw.length; i += CHUNK) chunks.push([today, chunks.length, raw.substr(i, CHUNK)]);
+
+  var rows = kept.concat(chunks);
+  sh.clear();
+  if (rows.length) sh.getRange(1, 1, rows.length, 3).setValues(rows);
+
+  state.meta.lastBackup = today;
+}
+
+/* ------------------------------ أدوات ------------------------------ */
 
 function json(obj) {
   return ContentService

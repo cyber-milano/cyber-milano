@@ -50,6 +50,7 @@
       </div>
     </div>
     <div class="topbar-tools">
+      <span class="pill sync-pill is-online" id="syncPill"><span class="sync-dot"></span><b data-sync-text>متصل</b></span>
       <span class="pill"><span class="pill-dot"></span><b data-clock>--:--:--</b></span>
       <span class="pill">الساعة <b data-rate>0.00</b> ج.م</span>
       <a class="link-btn" href="index.html">صفحة الموظف</a>
@@ -66,6 +67,7 @@
     <button class="tab" data-tab="price">سعر الساعة</button>
     <button class="tab" data-tab="day">نهاية اليوم</button>
     <button class="tab" data-tab="profits">الأرباح</button>
+    <button class="tab" data-tab="log">السجل</button>
     <button class="tab" data-tab="settings">الإعدادات</button>
   </nav>
 
@@ -89,6 +91,22 @@
         <p class="stat-val"><span data-stat="total">0.00</span><small>ج.م</small></p>
       </div>
     </section>
+
+    <div class="card summary-card">
+      <div class="sum-item">
+        <span class="sum-lbl">عدد جلسات النهارده</span>
+        <b class="sum-val" data-sum="sessions">0</b>
+      </div>
+      <div class="sum-item">
+        <span class="sum-lbl">متوسط مدة الجلسة</span>
+        <b class="sum-val" data-sum="avg">—</b>
+      </div>
+      <div class="sum-item">
+        <span class="sum-lbl">أكتر جهاز شغال</span>
+        <b class="sum-val" data-sum="busiest">—</b>
+        <small class="sum-sub" data-sum="busiest-min"></small>
+      </div>
+    </div>
 
     <div class="section-head">
       <h2>الأجهزة الآن</h2>
@@ -229,6 +247,35 @@
   </section>
 
   <!-- ============ الإعدادات ============ -->
+  <section class="panel" id="panel-log">
+    <div class="card panel-card">
+      <h3>سجل الجلسات</h3>
+      <p class="hint">كل جلسة اتقفلت، بوقتها ومبلغها. فلتر بالتاريخ أو بالجهاز، أو دوّر بالاسم.</p>
+      <div class="log-filters">
+        <label class="field"><span>التاريخ</span><input type="date" id="logDate"></label>
+        <label class="field"><span>الجهاز</span><select id="logDevice"><option value="">كل الأجهزة</option></select></label>
+        <label class="field"><span>بحث</span><input type="search" id="logSearch" placeholder="اسم الجهاز أو التاريخ"></label>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn btn-ghost btn-sm" id="logAllBtn">كل الأيام</button>
+        <button class="btn btn-primary btn-sm" id="logCsvBtn">تصدير CSV</button>
+      </div>
+      <div class="log-totals">
+        <span>عدد الجلسات <b data-log-count>0</b></span>
+        <span>إجمالي التحصيل <b data-log-total>0.00</b> ج.م</span>
+        <span>إجمالي الوقت <b data-log-minutes>0</b></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>التاريخ</th><th>الجهاز</th><th>النوع</th><th>من</th><th>إلى</th><th class="num">المدة</th><th class="num">المبلغ</th></tr>
+          </thead>
+          <tbody id="logRows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <section class="panel" id="panel-settings">
     <div class="card panel-card">
       <h3>اسم المكان</h3>
@@ -272,6 +319,7 @@
     <div class="card panel-card">
       <h3>نسخة احتياطية</h3>
       <p class="hint">نزّل ملف فيه كل البيانات، وتقدر ترجّعه في أي وقت أو على جهاز تاني.</p>
+      <p class="hint backup-info" id="backupInfo"></p>
       <div class="row">
         <button class="btn btn-ghost" id="exportBtn">تنزيل نسخة</button>
         <button class="btn btn-ghost" id="importBtn">استرجاع نسخة</button>

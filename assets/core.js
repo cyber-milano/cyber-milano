@@ -123,32 +123,41 @@
       return Object.keys(DB.state.sessions).length;
     },
 
+    /* كل التعديلات بتروح كعمليات للطابور — بتظهر فورًا وبتتزامن لما النت يبقى متاح */
     startOpen: function (deviceId) {
       var s = DB.state;
       if (s.sessions[deviceId]) return null;
-      s.sessions[deviceId] = {
+      DB.dispatch({
+        type: 'session.start',
         deviceId: deviceId,
         mode: 'open',
         startedAt: Date.now(),
         plannedMin: null,
         rate: s.settings.hourlyRate
-      };
-      DB.commit();
-      return s.sessions[deviceId];
+      });
+      return DB.state.sessions[deviceId];
     },
 
     startTimed: function (deviceId, minutes) {
       var s = DB.state;
       if (s.sessions[deviceId]) return null;
-      s.sessions[deviceId] = {
+      DB.dispatch({
+        type: 'session.start',
         deviceId: deviceId,
         mode: 'timed',
         startedAt: Date.now(),
         plannedMin: Math.max(1, Math.round(minutes)),
         rate: s.settings.hourlyRate
-      };
-      DB.commit();
-      return s.sessions[deviceId];
+      });
+      return DB.state.sessions[deviceId];
+    },
+
+    /** تمديد الوقت المحدد — بيضيف دقايق على المدة المخططة */
+    extend: function (deviceId, minutes) {
+      var session = DB.state.sessions[deviceId];
+      if (!session || session.mode !== 'timed') return false;
+      DB.dispatch({ type: 'session.extend', deviceId: deviceId, minutes: Number(minutes) || 0 });
+      return true;
     },
 
     /** إنهاء الجلسة وتسجيلها في السجل — بترجع الإيصال */
@@ -176,50 +185,43 @@
         by: by || 'employee'
       };
 
-      s.ledger.unshift(entry);
-      delete s.sessions[deviceId];
-      DB.commit();
+      DB.dispatch({ type: 'session.end', deviceId: deviceId, entry: entry });
       return entry;
     },
 
     cancel: function (deviceId) {
-      var s = DB.state;
-      if (!s.sessions[deviceId]) return false;
-      delete s.sessions[deviceId];
-      DB.commit();
+      if (!DB.state.sessions[deviceId]) return false;
+      DB.dispatch({ type: 'session.cancel', deviceId: deviceId });
       return true;
     },
 
     addDevice: function (name, note) {
-      var s = DB.state;
       var n = (name || '').trim();
       if (!n) return null;
       var dev = { id: DB.uid('d'), name: n, note: (note || '').trim(), createdAt: Date.now() };
-      s.devices.push(dev);
-      DB.commit();
+      DB.dispatch({ type: 'device.add', device: dev });
       return dev;
     },
 
     removeDevice: function (deviceId) {
-      var s = DB.state;
-      s.devices = s.devices.filter(function (d) { return d.id !== deviceId; });
-      if (s.sessions[deviceId]) delete s.sessions[deviceId];
-      DB.commit();
+      DB.dispatch({ type: 'device.remove', deviceId: deviceId });
     },
 
     renameDevice: function (deviceId, name) {
-      var s = DB.state;
-      s.devices.forEach(function (d) { if (d.id === deviceId) d.name = name; });
-      DB.commit();
+      DB.dispatch({ type: 'device.rename', deviceId: deviceId, name: name });
     },
 
     setRate: function (rate) {
-      var s = DB.state;
       var v = Number(rate);
       if (!isFinite(v) || v <= 0) return false;
-      s.settings.hourlyRate = Math.round(v * 100) / 100;
-      DB.commit();
+      DB.dispatch({ type: 'settings.set', values: { hourlyRate: Math.round(v * 100) / 100 } });
       return true;
+    },
+
+    setSetting: function (key, value) {
+      var v = {};
+      v[key] = value;
+      DB.dispatch({ type: 'settings.set', values: v });
     },
 
     /* ---------- حساب اليوم ---------- */
@@ -240,9 +242,37 @@
       return DB.state.days.filter(function (d) { return d.date === key; })[0] || null;
     },
 
+    /** ملخص يوم: التحصيل، عدد الجلسات، أكتر جهاز شغال، متوسط الوقت */
+    daySummary: function (key) {
+      var entries = Store.entriesOfDay(key || Store.todayKey());
+      var revenue = 0, minutes = 0, byDevice = {};
+      entries.forEach(function (e) {
+        revenue += Number(e.amount) || 0;
+        minutes += Number(e.minutes) || 0;
+        var k = e.deviceName || e.deviceId || '—';
+        if (!byDevice[k]) byDevice[k] = { name: k, sessions: 0, minutes: 0, amount: 0 };
+        byDevice[k].sessions += 1;
+        byDevice[k].minutes += Number(e.minutes) || 0;
+        byDevice[k].amount += Number(e.amount) || 0;
+      });
+      var busiest = null;
+      Object.keys(byDevice).forEach(function (k) {
+        var d = byDevice[k];
+        if (!busiest || d.minutes > busiest.minutes) busiest = d;
+      });
+      return {
+        date: key || Store.todayKey(),
+        revenue: Math.round(revenue * 100) / 100,
+        sessions: entries.length,
+        minutes: minutes,
+        avgMinutes: entries.length ? minutes / entries.length : 0,
+        busiest: busiest,
+        devices: byDevice
+      };
+    },
+
     /** تسجيل نهاية اليوم: بيحسب الصافي ويخزنه بتاريخه (لو اليوم متسجل قبل كده بيتحدث) */
     closeDay: function (opts) {
-      var s = DB.state;
       var key = Store.todayKey();
       var revenue = Store.revenueOfDay(key);
       var employees = Number(opts.employees) || 0;
@@ -260,12 +290,7 @@
         closedAt: Date.now()
       };
 
-      var idx = -1;
-      s.days.forEach(function (d, i) { if (d.date === key) idx = i; });
-      if (idx >= 0) s.days[idx] = record; else s.days.push(record);
-
-      s.days.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
-      DB.commit();
+      DB.dispatch({ type: 'day.close', record: record });
       return record;
     },
 
@@ -278,8 +303,7 @@
     },
 
     resetDays: function () {
-      DB.state.days = [];
-      DB.commit();
+      DB.dispatch({ type: 'days.reset' });
     }
   };
 
@@ -319,7 +343,7 @@
         osc.frequency.setValueAtTime(880, t);
         osc.frequency.exponentialRampToValueAtTime(1320, t + 0.12);
         gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.exponentialRampToValueAtTime(0.22, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.32, t + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
         osc.connect(gain).connect(audioCtx.destination);
         osc.start(t);
@@ -327,6 +351,48 @@
       }
     } catch (e) { /* الصوت مش أساسي */ }
   }
+
+  /* ------------------------- محرك تنبيه انتهاء الوقت -------------------------
+     بيعيد الرنة كل 7 ثواني لحد ما الموظف يدوس «إسكات» أو ينهي الجلسة.
+     ------------------------------------------------------------------------- */
+  var Alerts = {
+    acked: {},
+    lastRing: {},
+
+    key: function (devId, session) { return devId + ':' + (session ? session.startedAt : ''); },
+
+    isAcked: function (devId, session) {
+      return !!Alerts.acked[Alerts.key(devId, session)];
+    },
+
+    ack: function (devId, session) {
+      if (session) Alerts.acked[Alerts.key(devId, session)] = true;
+    },
+
+    /** بينده كل 7 ثواني طول ما الوقت خلص والموظف ما سكتش */
+    ring: function (devId, session) {
+      if (!session || Alerts.isAcked(devId, session)) return;
+      var k = Alerts.key(devId, session);
+      var now = Date.now();
+      if (!Alerts.lastRing[k] || now - Alerts.lastRing[k] > 7000) {
+        Alerts.lastRing[k] = now;
+        beep(4);
+      }
+    }
+  };
+
+  // المتصفح بيمنع الصوت قبل أول لمسة من المستخدم — بنفتحه أول ما يدوس أي حاجة
+  function unlockAudio() {
+    try {
+      if (!audioCtx) {
+        var Ctx = global.AudioContext || global.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) {}
+  }
+  document.addEventListener('pointerdown', unlockAudio, { once: true });
+  document.addEventListener('keydown', unlockAudio, { once: true });
 
   /* =========================== النوافذ =========================== */
 
@@ -402,6 +468,8 @@
         '<span class="meta-due">المستحق: <b data-due>0.00</b> ' + settings.currency + '</span>' +
         '</div>' +
         '<div class="dev-actions">' +
+        (session.mode === 'timed' ? '<button class="btn btn-ghost btn-sm" data-act="extend" data-min="15">+15 دقيقة</button>' : '') +
+        '<button class="btn btn-ghost btn-sm" data-act="ack" data-ack hidden>إسكات</button>' +
         '<button class="btn btn-danger" data-act="end">إنهاء وتحصيل</button>' +
         '</div>';
     }
@@ -449,9 +517,11 @@
         el.classList.add('is-over');
         if (chip) { chip.textContent = 'انتهى الوقت'; chip.className = 'chip chip-over'; }
         if (ring) ring.setAttribute('stroke-dashoffset', '326.7');
+        Alerts.ring(devId, session);
+        var ackBtn = el.querySelector('[data-ack]');
+        if (ackBtn) ackBtn.hidden = Alerts.isAcked(devId, session);
         if (!firedAlerts[devId]) {
           firedAlerts[devId] = true;
-          beep(3);
           toast('وقت ' + el.querySelector('.dev-name').textContent + ' خلص', 'warn');
         }
       }
@@ -501,6 +571,15 @@
         render();
       } else if (act === 'timed') {
         openTimedModal(devId, render);
+      } else if (act === 'extend') {
+        var mins = Number(btn.getAttribute('data-min')) || 15;
+        Store.extend(devId, mins);
+        toast('تمت إضافة ' + mins + ' دقيقة — ' + deviceName(devId));
+        render();
+      } else if (act === 'ack') {
+        Alerts.ack(devId, DB.state.sessions[devId]);
+        toast('تم إسكات التنبيه — ' + deviceName(devId));
+        render();
       } else if (act === 'end') {
         openEndModal(devId, render);
       }
@@ -638,7 +717,8 @@
     paintAll: paintAll,
     openEndModal: openEndModal,
     escapeHtml: escapeHtml,
-    deviceName: deviceName
+    deviceName: deviceName,
+    Alerts: Alerts
   };
 
   global.CyberApp = App;
