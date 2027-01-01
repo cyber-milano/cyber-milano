@@ -29,6 +29,7 @@
       setInterval(tick, 1000);
 
       DB.subscribe(function () {
+        checkPinChange();
         renderAll();
         if (grid.__render) grid.__render();
       });
@@ -61,30 +62,90 @@
     document.getElementById('gate').classList.add('hidden');
   }
 
+  var PIN_SEEN_KEY = 'cm-pin-seen';
+
+  function pinSeen() {
+    try { return localStorage.getItem(PIN_SEEN_KEY); } catch (e) { return null; }
+  }
+  function markPinSeen() {
+    try { localStorage.setItem(PIN_SEEN_KEY, String((DB.state.settings || {}).pin)); } catch (e) {}
+  }
+
+  /** يقفل اللوحة تاني (لما الرقم يتغير من جهاز تاني) */
+  function lockNow(msg) {
+    try { sessionStorage.removeItem('cm-owner-ok'); } catch (e) {}
+    var gate = document.getElementById('gate');
+    if (gate) gate.classList.remove('hidden');
+    var err = document.getElementById('pinErr');
+    if (err) err.textContent = msg || '';
+    var input = document.getElementById('pin');
+    if (input) { input.value = ''; input.focus(); }
+  }
+
+  /** الرقم اتغير على الشيت؟ نقفل الجهاز ده ويطلب الجديد */
+  function checkPinChange() {
+    var seen = pinSeen();
+    var cur = String((DB.state.settings || {}).pin || '');
+    if (seen === null) { markPinSeen(); return; }
+    if (seen === cur) return;
+    markPinSeen();
+    if (isUnlocked()) {
+      lockNow('اتغير رقم الدخول — ادخل بالرقم الجديد.');
+      App.toast('اتغير رقم الدخول', 'warn');
+    } else {
+      var err = document.getElementById('pinErr');
+      if (err) err.textContent = 'اتغير رقم الدخول — استخدم الرقم الجديد.';
+    }
+  }
+
   function bindGate() {
     var gate = document.getElementById('gate');
     var input = document.getElementById('pin');
     var err = document.getElementById('pinErr');
     var hint = document.getElementById('pinHint');
+    var btn = document.getElementById('pinBtn');
 
     if (isUnlocked()) gate.classList.add('hidden');
+    if (pinSeen() === null) markPinSeen();
     if (DB.state.settings.pin === '1234') {
       hint.textContent = 'الرقم الافتراضي: 1234 — غيّره من الإعدادات بعد ما تدخل.';
+    } else {
+      hint.textContent = 'الرقم بيتأكد من الشيت — أي تغيير بيسري على كل الأجهزة.';
     }
 
+    var busy = false;
     function attempt() {
+      if (busy) return;
       var val = (input.value || '').trim();
-      if (val === String(DB.state.settings.pin)) {
-        unlock();
-        App.toast('أهلاً يا باشا 👋');
-      } else {
-        err.textContent = 'الرقم غلط، جرّب تاني.';
+      if (!val) { err.textContent = 'اكتب الرقم الأول.'; input.focus(); return; }
+      busy = true;
+      btn.disabled = true;
+      err.textContent = 'بنراجع الرقم…';
+      DB.verifyPin(val).then(function (r) {
+        busy = false;
+        btn.disabled = false;
+        if (r.ok) {
+          markPinSeen();
+          err.textContent = '';
+          unlock();
+          App.toast('أهلاً يا باشا 👋');
+          DB.syncNow();
+          return;
+        }
+        if (r.source === 'cache' && !DB.hasSynced()) {
+          err.textContent = 'محتاج نت أول مرة عشان نتأكد من الرقم.';
+        } else if (r.source === 'server') {
+          err.textContent = 'الرقم غلط، جرّب تاني.';
+          DB.syncNow();                 // يمكن الرقم اتغير على جهاز تاني
+        } else {
+          err.textContent = 'الرقم غلط (بنراجع النسخة المحفوظة — النت مقطوع).';
+        }
         input.value = '';
         input.focus();
-      }
+      });
     }
 
-    document.getElementById('pinBtn').addEventListener('click', attempt);
+    btn.addEventListener('click', attempt);
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter') attempt(); });
     setTimeout(function () { input.focus(); }, 200);
 
@@ -398,9 +459,13 @@
       if (a.length < 4) { App.toast('PIN لازم 4 أرقام على الأقل', 'warn'); return; }
       if (a !== b) { App.toast('الرقمين مش زي بعض', 'warn'); return; }
       Store.setSetting('pin', a);
+      markPinSeen();
       document.getElementById('pinNew').value = '';
       document.getElementById('pinNew2').value = '';
-      App.toast('تم تغيير PIN');
+      App.toast('تم تغيير PIN — بيسري على كل الأجهزة');
+      DB.syncNow().then(function (ok) {
+        if (!ok) App.toast('الرقم محفوظ على الجهاز — هيشتغل على باقي الأجهزة أول ما النت يرجع', 'warn');
+      });
     });
 
     document.getElementById('saveSheetsBtn').addEventListener('click', function () {

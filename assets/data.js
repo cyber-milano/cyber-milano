@@ -16,6 +16,7 @@
   var QUEUE_KEY  = 'cyber-milano-queue-v1';
   var CLIENT_KEY = 'cyber-milano-client-v1';
   var META_KEY   = 'cyber-milano-sync-v1';
+  var SYNCED_KEY = 'cyber-milano-synced-v1';   // هل الجهاز ده زامن الشيت قبل كده؟
 
   /* ------------------------------------------------------------------
      إعدادات الاتصال — البيانات دايمًا على Google Sheets
@@ -381,6 +382,7 @@
           db.state = merged;
         }
         lastSaveAt = Date.now();
+        lsSet(SYNCED_KEY, String(Date.now()));
         db.status.lastSyncAt = Date.now();
         db.status.lastError = null;
         backoff = 1500;
@@ -532,6 +534,58 @@
 
   db.uid = function (prefix) {
     return (prefix || 'id') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  };
+
+  /* --------------------------- التحقق من رقم المالك ---------------------------
+     الرقم الأصلي محفوظ في الشيت بس. الجهاز بيسأل السيرفر (action=auth) كل مرة
+     وهو متصل، فالرقم القديم بيبوظ على طول على كل الأجهزة. لو النت مقطوع،
+     بنقبل آخر رقم معروف على الجهاز — بشرط إن الجهاز زامن الشيت قبل كده.
+     ========================================================================== */
+
+  function toHex(buf) {
+    var b = new Uint8Array(buf), out = '';
+    for (var i = 0; i < b.length; i++) out += (b[i] < 16 ? '0' : '') + b[i].toString(16);
+    return out;
+  }
+
+  db.pinHash = function (pin) {
+    try {
+      if (global.crypto && global.crypto.subtle && global.TextEncoder) {
+        return global.crypto.subtle
+          .digest('SHA-256', new TextEncoder().encode(String(pin)))
+          .then(toHex)
+          .catch(function () { return null; });
+      }
+    } catch (e) {}
+    return Promise.resolve(null);
+  };
+
+  db.hasSynced = function () { return !!lsGet(SYNCED_KEY); };
+
+  db.verifyPin = function (pin) {
+    var localOk = String(pin) === String((db.state.settings || {}).pin);
+    var offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+    var base = endpoint();
+
+    if (offline || !base) {
+      return Promise.resolve({ ok: localOk && db.hasSynced(), source: 'cache', offline: true });
+    }
+
+    return db.pinHash(String(pin)).then(function (hash) {
+      var qs = 'action=auth&token=' + encodeURIComponent(config.sheetsToken || '') +
+        (hash ? '&p=' + hash : '&pin=' + encodeURIComponent(String(pin))) +
+        '&t=' + Date.now();
+      var full = base + (base.indexOf('?') === -1 ? '?' : '&') + qs;
+      return fetch(full, { method: 'GET', cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+        .then(function (j) {
+          if (j && typeof j.match === 'boolean') return { ok: !!j.match, source: 'server' };
+          // السيرفر القديم لسه مش متحدث → نرجع للنسخة المحفوظة
+          return { ok: localOk && db.hasSynced(), source: 'cache' };
+        });
+    }).catch(function () {
+      return { ok: localOk && db.hasSynced(), source: 'cache', offline: true };
+    });
   };
 
   db.applyOp = applyOp;

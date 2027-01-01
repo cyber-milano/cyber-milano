@@ -44,7 +44,27 @@ function doGet(e) {
   if (action === 'ping') {
     return json({ ok: true, pong: true, serverTime: Date.now() });
   }
+  // التحقق من رقم المالك — الرقم محفوظ في الشيت بس، وكل الأجهزة بتسأل هنا
+  if (action === 'auth') {
+    var st = readState() || {};
+    var want = String((st.settings && st.settings.pin) || '1234');
+    var pin = String((e.parameter.pin || ''));
+    var hash = String((e.parameter.p || '')).toLowerCase();
+    var match = hash ? (hash === sha256hex(want)) : (pin !== '' && pin === want);
+    return json({ ok: true, match: match, serverTime: Date.now() });
+  }
   return json({ ok: false, error: 'unknown action' });
+}
+
+/** SHA-256 بصيغة hex — بتستخدم لمقارنة رقم الدخول من غير ما يتبعت صريح في اللينك */
+function sha256hex(txt) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(txt), Utilities.Charset.UTF_8);
+  var out = '';
+  for (var i = 0; i < bytes.length; i++) {
+    var b = bytes[i] < 0 ? bytes[i] + 256 : bytes[i];
+    out += (b < 16 ? '0' : '') + b.toString(16);
+  }
+  return out;
 }
 
 function doPost(e) {
