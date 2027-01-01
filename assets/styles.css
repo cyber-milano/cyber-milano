@@ -1086,5 +1086,5 @@ html.cm-splashing body > *:not(.splash) { opacity: 0 !important; }
 .splash-status { margin: 8px 0 0; font-size: 11.5px; color: #8fb6cc; opacity: 0; animation: cmFade .4s 1.3s ease forwards; letter-spacing: .02em; }
 @keyframes cmBar { 0% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
 /* الحرف بيهدأ بعد التكوين: نبض خفيف بس، مفيش إعادة رسم */
-.splash.is-loading .m-line { animation: cmPulse 2s ease-in-out infinite; stroke-dashoffset: 0; }
+.splash.is-loading .m-line { animation: cmDraw 1.2s cubic-bezier(.66, .02, .3, 1) forwards, cmPulse 2s 1.25s ease-in-out infinite; }
 .splash.is-loading .m-sparks { opacity: 0; transition: opacity .4s; }
