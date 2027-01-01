@@ -10,8 +10,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
 <style>
-  /* خلفية سودة من أول بايت (تحت خلفية التطبيق نفسها) — مفيش فلاش أبيض */
-  html { background: #05060d; color-scheme: dark; }
+  /* لون الخلفية على body بس (مش html) عشان توهجات الخلفية تفضل زي ما هي */
+  body { background: #05060d; }
   /* إخفاء مؤقت لثانية وثمن بس، وبيرجع لوحده حتى لو سكربت الشاشة فشل */
   @keyframes cmRevealApp { to { opacity: 1; } }
   html.cm-splashing body > *:not(.splash) { opacity: 0; animation: cmRevealApp .01s 1.8s linear forwards; }
