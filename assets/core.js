@@ -110,6 +110,51 @@
     return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
 
+  /* =========================== تشابه الأسماء (fuzzy) =========================== */
+
+  /** درجة تشابه 0..1 بين اسمين بعد التوحيد (Dice على الحروف المزدوجة + مكافأة البداية) */
+  function similarity(a, b) {
+    var x = DB.normName(a), y = DB.normName(b);
+    if (!x || !y) return 0;
+    if (x === y) return 1;
+
+    var score = 0;
+    if (x.length >= 2 && y.length >= 2) {
+      var grams = function (str) {
+        var out = {};
+        for (var i = 0; i < str.length - 1; i++) {
+          var g = str.substr(i, 2);
+          out[g] = (out[g] || 0) + 1;
+        }
+        return out;
+      };
+      var A = grams(x), B = grams(y), inter = 0, total = 0;
+      Object.keys(A).forEach(function (g) { total += A[g]; if (B[g]) inter += Math.min(A[g], B[g]); });
+      Object.keys(B).forEach(function (g) { total += B[g]; });
+      score = total ? (2 * inter) / total : 0;
+    }
+
+    if (x.indexOf(y) === 0 || y.indexOf(x) === 0) score = Math.max(score, 0.86);
+    else if (x.indexOf(y) >= 0 || y.indexOf(x) >= 0) score = Math.max(score, 0.72);
+
+    return Math.round(score * 100) / 100;
+  }
+
+  /** أقرب الأسماء الموجودة للاسم اللي بيتكتب */
+  function suggestDebtors(query, limit) {
+    var q = DB.normName(query);
+    var list = (DB.state.debts || []).map(function (d) {
+      return { id: d.id, name: d.name, amount: d.amount, score: q ? similarity(query, d.name) : 0 };
+    });
+    if (q) {
+      list = list.filter(function (d) { return d.score >= 0.42; });
+      list.sort(function (a, b) { return b.score - a.score; });
+    } else {
+      list.sort(function (a, b) { return b.amount - a.amount; });
+    }
+    return list.slice(0, limit || 5);
+  }
+
   /* =========================== عمليات المتجر =========================== */
 
   var Store = {
@@ -160,14 +205,23 @@
       return true;
     },
 
-    /** إنهاء الجلسة وتسجيلها في السجل — بترجع الإيصال */
-    end: function (deviceId, endAt, by) {
+    /** إنهاء الجلسة وتسجيلها في السجل — بترجع الإيصال
+     *  opts: { paid: المدفوع فعلاً, customer: اسم الزبون لو فيه باقي } */
+    end: function (deviceId, endAt, by, opts) {
       var s = DB.state;
       var session = s.sessions[deviceId];
       if (!session) return null;
 
       var device = s.devices.filter(function (d) { return d.id === deviceId; })[0];
       var rec = Billing.receipt(session, endAt || Date.now(), s.settings);
+
+      var paid = opts && opts.paid != null ? Number(opts.paid) : rec.amount;
+      if (!isFinite(paid) || paid < 0) paid = rec.amount;
+      if (paid > rec.amount) paid = rec.amount;
+      paid = Math.round(paid * 100) / 100;
+
+      var due = Math.round((rec.amount - paid) * 100) / 100;
+      var customer = String((opts && opts.customer) || '').trim();
 
       var entry = {
         id: DB.uid('s'),
@@ -181,12 +235,58 @@
         rate: rec.rate,
         raw: rec.raw,
         amount: rec.amount,
+        paid: paid,
+        due: due > 0 ? due : 0,
+        customer: due > 0 ? customer : '',
+        customerKey: due > 0 ? DB.normName(customer) : '',
         day: dayKey(rec.endedAt),
         by: by || 'employee'
       };
 
       DB.dispatch({ type: 'session.end', deviceId: deviceId, entry: entry });
       return entry;
+    },
+
+    /* ---------- المديونية ---------- */
+
+    debtsList: function () {
+      return (DB.state.debts || []).slice().sort(function (a, b) { return (b.amount || 0) - (a.amount || 0); });
+    },
+
+    totalDebt: function () {
+      return Math.round((DB.state.debts || []).reduce(function (s2, d) { return s2 + (Number(d.amount) || 0); }, 0) * 100) / 100;
+    },
+
+    findDebt: function (name) {
+      var k = DB.normName(name);
+      if (!k) return null;
+      return (DB.state.debts || []).filter(function (d) { return d.key === k; })[0] || null;
+    },
+
+    payDebt: function (debtId, amount, by) {
+      var debt = (DB.state.debts || []).filter(function (d) { return d.id === debtId; })[0];
+      if (!debt) return null;
+      var amt = Math.round(Number(amount) * 100) / 100;
+      if (!isFinite(amt) || amt <= 0) return null;
+      if (amt > debt.amount) amt = Math.round(Number(debt.amount) * 100) / 100;
+      var pay = {
+        id: DB.uid('pay'),
+        debtId: debt.id,
+        key: debt.key,
+        name: debt.name,
+        amount: amt,
+        at: Date.now(),
+        day: dayKey(Date.now()),
+        by: by || 'owner'
+      };
+      DB.dispatch({ type: 'debt.pay', payment: pay });
+      return pay;
+    },
+
+    debtPaidToday: function () {
+      var k = Store.todayKey();
+      return Math.round((DB.state.payments || []).filter(function (p) { return p.day === k; })
+        .reduce(function (sum, p) { return sum + (Number(p.amount) || 0); }, 0) * 100) / 100;
     },
 
     cancel: function (deviceId) {
@@ -230,8 +330,15 @@
       return DB.state.ledger.filter(function (e) { return e.day === key; });
     },
 
+    /** التحصيل = المدفوع فعلاً في الجلسات + المسدد من المديونية (الباقي غير المدفوع مش أرباح) */
     revenueOfDay: function (key) {
-      return Store.entriesOfDay(key).reduce(function (sum, e) { return sum + e.amount; }, 0);
+      var fromSessions = Store.entriesOfDay(key).reduce(function (sum, e) {
+        var paid = (e.paid != null) ? Number(e.paid) : (Number(e.amount) || 0);
+        return sum + paid;
+      }, 0);
+      var fromDebts = (DB.state.payments || []).filter(function (p) { return p.day === key; })
+        .reduce(function (sum, p) { return sum + (Number(p.amount) || 0); }, 0);
+      return Math.round((fromSessions + fromDebts) * 100) / 100;
     },
 
     todayKey: function () { return dayKey(Date.now()); },
@@ -262,7 +369,9 @@
       });
       return {
         date: key || Store.todayKey(),
-        revenue: Math.round(revenue * 100) / 100,
+        revenue: Store.revenueOfDay(key || Store.todayKey()),
+        debtPaid: Store.debtPaidToday(),
+        outstanding: Store.totalDebt(),
         sessions: entries.length,
         minutes: minutes,
         avgMinutes: entries.length ? minutes / entries.length : 0,
@@ -287,6 +396,8 @@
         electricity: electricity,
         other: other,
         net: net,
+        debtPaid: Store.debtPaidToday(),
+        debtOutstanding: Store.totalDebt(),
         closedAt: Date.now()
       };
 
@@ -648,7 +759,7 @@
     setTimeout(function () { if (custom) custom.focus(); }, 120);
   }
 
-  /* ---------- نافذة الإنهاء والتحصيل ---------- */
+  /* ---------- نافذة الإنهاء والتحصيل (بالمدفوع والباقي) ---------- */
 
   function openEndModal(devId, done, by) {
     var session = DB.state.sessions[devId];
@@ -660,6 +771,8 @@
     var plannedLine = session.mode === 'timed'
       ? '<div class="rc-row"><span>الوقت المحدد</span><b>' + session.plannedMin + ' دقيقة</b></div>'
       : '<div class="rc-row"><span>نوع الوقت</span><b>مفتوح</b></div>';
+
+    var debtorNames = (DB.state.debts || []).map(function (d) { return d.name; });
 
     var html = '<div class="modal-head">' +
       '<h3>تحصيل — ' + escapeHtml(deviceName(devId)) + '</h3>' +
@@ -676,20 +789,165 @@
       '<span>المطلوب من الزبون</span>' +
       '<strong>' + fmtMoney(rec.amount) + ' <small>' + settings.currency + '</small></strong>' +
       '</div>' +
+      '<div class="pay-grid">' +
+      '<label class="field"><span>المدفوع</span>' +
+      '<input id="paidInput" type="number" inputmode="decimal" min="0" step="0.25" value="' + fmtMoney(rec.amount) + '"></label>' +
+      '<div class="pay-remain"><span>الباقي</span><b id="remainOut">0.00</b><small>' + settings.currency + '</small></div>' +
+      '</div>' +
+      '<div class="customer-wrap" id="customerWrap" hidden>' +
+      '<label class="field"><span>اسم الزبون (هيتسجل عليه الباقي)</span>' +
+      '<input id="customerInput" type="text" autocomplete="off" placeholder="اكتب اسم الزبون"></label>' +
+      '<div class="suggest" id="customerSuggest"></div>' +
+      '<p class="modal-note" id="debtNote"></p>' +
+      '</div>' +
       '<p class="modal-note">التقريب لأقرب ' + fmtMoney(settings.roundingStep) + ' ' + settings.currency + ' — أي كسر من الساعة بيتحسب بنسبته.</p>' +
       '<div class="modal-actions">' +
-      '<button class="btn btn-ghost" data-close>رجوع</button>' +
+      '<button class="btn btn-ghost" data-full>دفع كامل</button>' +
       '<button class="btn btn-primary" data-confirm>تحصيل وإنهاء</button>' +
       '</div>';
 
     var back = openModal(html);
+    var paidInput = back.querySelector('#paidInput');
+    var remainOut = back.querySelector('#remainOut');
+    var customerWrap = back.querySelector('#customerWrap');
+    var customerInput = back.querySelector('#customerInput');
+    var debtNote = back.querySelector('#debtNote');
+    var suggestBox = back.querySelector('#customerSuggest');
+
+    function currentPaid() {
+      var v = Number(paidInput.value);
+      if (!isFinite(v) || v < 0) v = 0;
+      return Math.round(v * 100) / 100;
+    }
+
+    function paint() {
+      var paid = currentPaid();
+      var remain = Math.round((rec.amount - paid) * 100) / 100;
+      if (remain < 0) remain = 0;
+      remainOut.textContent = fmtMoney(remain);
+      remainOut.classList.toggle('has-remain', remain > 0);
+      customerWrap.hidden = remain <= 0;
+
+      if (remain > 0 && debtNote) {
+        var typed = (customerInput.value || '').trim();
+        var existing = Store.findDebt(typed);
+        var near = typed ? suggestDebtors(typed, 4).filter(function (d) { return d.score >= 0.55; }) : [];
+
+        if (suggestBox) {
+          suggestBox.innerHTML = typed && !existing && near.length
+            ? '<span class="suggest-lbl">أسماء قريبة:</span>' + near.map(function (d) {
+                return '<button type="button" class="suggest-chip" data-pick="' + escapeHtml(d.name) + '">' +
+                  escapeHtml(d.name) + ' · ' + fmtMoney(d.amount) + '</button>';
+              }).join('')
+            : '';
+        }
+
+        if (existing) {
+          debtNote.textContent = 'الاسم ده عليه باقي قديم: ' + fmtMoney(existing.amount) + ' ' + settings.currency + ' — هيضاف عليه.';
+          debtNote.className = 'modal-note ok-note';
+        } else if (near.length) {
+          debtNote.textContent = 'في اسم قريب: ' + near[0].name + ' — لو هو نفس الزبون اختاره عشان الحساب يتجمع.';
+          debtNote.className = 'modal-note warn-note';
+        } else {
+          debtNote.textContent = 'لو الاسم مش موجود هيتعمل حساب جديد.';
+          debtNote.className = 'modal-note';
+        }
+      }
+    }
+
+    paidInput.addEventListener('input', paint);
+    customerInput.addEventListener('input', paint);
+
+    if (suggestBox) {
+      suggestBox.addEventListener('click', function (e) {
+        var chip = e.target.closest('[data-pick]');
+        if (!chip) return;
+        customerInput.value = chip.getAttribute('data-pick');
+        paint();
+      });
+    }
+    setTimeout(function () { paidInput.select && paidInput.select(); }, 120);
+
     back.addEventListener('click', function (e) {
       if (e.target.closest('[data-close]')) { closeModal(); return; }
+      if (e.target.closest('[data-full]')) {
+        paidInput.value = fmtMoney(rec.amount);
+        paint();
+        return;
+      }
       if (e.target.closest('[data-confirm]')) {
-        var entry = Store.end(devId, endAt, by || 'employee');
+        var paid = currentPaid();
+        var remain = Math.round((rec.amount - paid) * 100) / 100;
+        var customer = (customerInput.value || '').trim();
+
+        if (paid > rec.amount) { toast('المدفوع أكبر من المستحق', 'warn'); return; }
+        if (remain > 0 && !customer) {
+          toast('اكتب اسم الزبون عشان الباقي يتسجل عليه', 'warn');
+          customerInput.focus();
+          return;
+        }
+
+        var entry = Store.end(devId, endAt, by || 'employee', { paid: paid, customer: customer });
         closeModal();
         if (entry) {
-          toast('تم تحصيل ' + fmtMoney(entry.amount) + ' ' + settings.currency + ' — ' + entry.deviceName + ' بقى متاح');
+          if (entry.due > 0) {
+            toast('تحصيل ' + fmtMoney(entry.paid) + ' — باقي ' + fmtMoney(entry.due) + ' على ' + entry.customer);
+          } else {
+            toast('تم تحصيل ' + fmtMoney(entry.amount) + ' ' + settings.currency + ' — ' + entry.deviceName + ' بقى متاح');
+          }
+          beep(1);
+        }
+        if (done) done();
+      }
+    });
+
+    paint();
+  }
+
+  /* ---------- نافذة سداد مديونية ---------- */
+
+  function openDebtPayModal(debt, done) {
+    if (!debt) return;
+    var settings = DB.state.settings;
+
+    var html = '<div class="modal-head">' +
+      '<h3>سداد — ' + escapeHtml(debt.name) + '</h3>' +
+      '<button class="icon-btn" data-close aria-label="إغلاق">✕</button>' +
+      '</div>' +
+      '<div class="due-box">' +
+      '<span>المتبقي عليه</span>' +
+      '<strong>' + fmtMoney(debt.amount) + ' <small>' + settings.currency + '</small></strong>' +
+      '</div>' +
+      '<label class="field"><span>المبلغ المسدد</span>' +
+      '<input id="payInput" type="number" inputmode="decimal" min="0" step="0.25" value="' + fmtMoney(debt.amount) + '"></label>' +
+      '<p class="modal-note" id="payNote">هيتضاف للتحصيل النهارده، والباقي يفضل عليه.</p>' +
+      '<div class="modal-actions">' +
+      '<button class="btn btn-ghost" data-close>إلغاء</button>' +
+      '<button class="btn btn-primary" data-pay>تسجيل السداد</button>' +
+      '</div>';
+
+    var back = openModal(html);
+    var input = back.querySelector('#payInput');
+    var note = back.querySelector('#payNote');
+    setTimeout(function () { input.focus(); input.select && input.select(); }, 120);
+
+    input.addEventListener('input', function () {
+      var v = Number(input.value) || 0;
+      var left = Math.round((debt.amount - v) * 100) / 100;
+      note.textContent = left > 0
+        ? 'هيتضاف للتحصيل النهارده، وهيفضل عليه ' + fmtMoney(left) + ' ' + settings.currency
+        : 'سداد كامل — المديونية هتتقفل.';
+    });
+
+    back.addEventListener('click', function (e) {
+      if (e.target.closest('[data-close]')) { closeModal(); return; }
+      if (e.target.closest('[data-pay]')) {
+        var v = Number(input.value);
+        if (!isFinite(v) || v <= 0) { toast('اكتب مبلغ صحيح', 'warn'); return; }
+        var pay = Store.payDebt(debt.id, v, 'owner');
+        closeModal();
+        if (pay) {
+          toast('تم سداد ' + fmtMoney(pay.amount) + ' — ' + pay.name);
           beep(1);
         }
         if (done) done();
@@ -716,9 +974,12 @@
     mountDevices: mountDevices,
     paintAll: paintAll,
     openEndModal: openEndModal,
+    openDebtPayModal: openDebtPayModal,
     escapeHtml: escapeHtml,
     deviceName: deviceName,
-    Alerts: Alerts
+    Alerts: Alerts,
+    similarity: similarity,
+    suggestDebtors: suggestDebtors
   };
 
   global.CyberApp = App;

@@ -69,6 +69,8 @@
       devices: devices,
       sessions: {},
       ledger: [],
+      debts: [],                 // مديونيات: { id, name, key, amount, createdAt, updatedAt }
+      payments: [],              // سداد مديونيات: { id, debtId, name, amount, at, day, by }
       days: [],
       meta: { createdAt: Date.now(), appliedOps: [], lastBackup: null, ledgerWritten: 0 }
     };
@@ -82,6 +84,8 @@
     state.devices = Array.isArray(state.devices) ? state.devices : def.devices;
     state.sessions = state.sessions && typeof state.sessions === 'object' ? state.sessions : {};
     state.ledger = Array.isArray(state.ledger) ? state.ledger : [];
+    state.debts = Array.isArray(state.debts) ? state.debts : [];
+    state.payments = Array.isArray(state.payments) ? state.payments : [];
     state.days = Array.isArray(state.days) ? state.days : [];
     state.meta = Object.assign({}, def.meta, state.meta || {});
     if (!Array.isArray(state.meta.appliedOps)) state.meta.appliedOps = [];
@@ -121,8 +125,55 @@
         if (!rec || !rec.id) break;
         var exists = false;
         for (i = 0; i < state.ledger.length; i++) { if (state.ledger[i].id === rec.id) { exists = true; break; } }
-        if (!exists) state.ledger.unshift(rec);
+        if (!exists) {
+          state.ledger.unshift(rec);
+          // الباقي على الزبون → مديونية باسمه (نفس الاسم = نفس الصف)
+          if (Number(rec.due) > 0 && rec.customerKey) {
+            var debt = null;
+            for (i = 0; i < state.debts.length; i++) {
+              if (state.debts[i].key === rec.customerKey) { debt = state.debts[i]; break; }
+            }
+            if (debt) {
+              debt.amount = Math.round((Number(debt.amount) + Number(rec.due)) * 100) / 100;
+              debt.name = rec.customer || debt.name;
+              debt.updatedAt = rec.endedAt || Date.now();
+            } else {
+              state.debts.push({
+                id: 'debt-' + (rec.id || Date.now()),
+                name: rec.customer,
+                key: rec.customerKey,
+                amount: Math.round(Number(rec.due) * 100) / 100,
+                createdAt: rec.endedAt || Date.now(),
+                updatedAt: rec.endedAt || Date.now()
+              });
+            }
+          }
+        }
         delete state.sessions[rec.deviceId];
+        break;
+
+      case 'debt.pay':
+        var pay = op.payment;
+        if (!pay || !pay.id) break;
+        var dupPay = false;
+        for (i = 0; i < state.payments.length; i++) { if (state.payments[i].id === pay.id) { dupPay = true; break; } }
+        if (dupPay) break;
+        state.payments.unshift(pay);
+        var target = null;
+        for (i = 0; i < state.debts.length; i++) {
+          if (state.debts[i].id === pay.debtId || state.debts[i].key === pay.key) { target = state.debts[i]; break; }
+        }
+        if (target) {
+          target.amount = Math.round((Number(target.amount) - Number(pay.amount)) * 100) / 100;
+          target.updatedAt = pay.at;
+          if (target.amount <= 0.004) {
+            state.debts = state.debts.filter(function (d) { return d !== target; });
+          }
+        }
+        break;
+
+      case 'debt.remove':
+        state.debts = state.debts.filter(function (d) { return d.id !== op.debtId; });
         break;
 
       case 'session.cancel':
@@ -175,6 +226,18 @@
         break;
     }
     return state;
+  }
+
+  /** توحيد الاسم للمطابقة: تشكيل/تطويل/همزات/ة/ى */
+  function normName(name) {
+    return String(name == null ? '' : name)
+      .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+      .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
+      .replace(/\u0649/g, '\u064A')
+      .replace(/\u0629/g, '\u0647')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
   }
 
   /* ------------------------------ تخزين محلي ------------------------------ */
@@ -473,6 +536,7 @@
   };
 
   db.applyOp = applyOp;
+  db.normName = normName;
   db.defaultState = defaultState;
   db.clientId = clientId;
 

@@ -16,16 +16,25 @@
  */
 
 var TOKEN = 'MILANO-2027';          // نفس الكلمة اللي في إعدادات الموقع
+var SPREADSHEET_ID = '190plyk9I8BstjA3nubddUpPhwh7uH7QRDGF6DBldbXw'; // شيت «سايبر ميلانو — قاعدة البيانات»
 var STATE_SHEET = 'state';
 var DAYS_SHEET = 'الأيام';
 var LEDGER_SHEET = 'الجلسات';
 var BACKUP_SHEET = 'النسخ';
+var DEBTS_SHEET = 'المديونية';
 var CHUNK = 40000;
 var MAX_ROWS = 60;
 var APPLIED_KEEP = 400;
 var BACKUP_DAYS = 30;
 
 /* ================================ المداخل ================================ */
+
+/** بيرجع ملف الشيت — سواء السكربت مربوط بالشيت أو مستقل */
+function sheet() {
+  var active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+  return SpreadsheetApp.openById(SPREADSHEET_ID);
+}
 
 function doGet(e) {
   var action = (e && e.parameter && e.parameter.action) || 'get';
@@ -95,6 +104,8 @@ function ensureShape(state) {
   if (!state.devices) state.devices = [];
   if (!state.sessions) state.sessions = {};
   if (!state.ledger) state.ledger = [];
+  if (!state.debts) state.debts = [];
+  if (!state.payments) state.payments = [];
   if (!state.days) state.days = [];
   if (!state.meta) state.meta = {};
   if (!state.meta.appliedOps) state.meta.appliedOps = [];
@@ -124,8 +135,54 @@ function applyOp(state, op) {
       if (!rec || !rec.id) break;
       var exists = false;
       for (i = 0; i < state.ledger.length; i++) { if (state.ledger[i].id === rec.id) { exists = true; break; } }
-      if (!exists) state.ledger.unshift(rec);
+      if (!exists) {
+        state.ledger.unshift(rec);
+        if (Number(rec.due) > 0 && rec.customerKey) {
+          var debt = null;
+          for (i = 0; i < state.debts.length; i++) {
+            if (state.debts[i].key === rec.customerKey) { debt = state.debts[i]; break; }
+          }
+          if (debt) {
+            debt.amount = Math.round((Number(debt.amount) + Number(rec.due)) * 100) / 100;
+            debt.name = rec.customer || debt.name;
+            debt.updatedAt = rec.endedAt || Date.now();
+          } else {
+            state.debts.push({
+              id: 'debt-' + (rec.id || Date.now()),
+              name: rec.customer,
+              key: rec.customerKey,
+              amount: Math.round(Number(rec.due) * 100) / 100,
+              createdAt: rec.endedAt || Date.now(),
+              updatedAt: rec.endedAt || Date.now()
+            });
+          }
+        }
+      }
       delete state.sessions[rec.deviceId];
+      break;
+
+    case 'debt.pay':
+      var pay = op.payment;
+      if (!pay || !pay.id) break;
+      var dupPay = false;
+      for (i = 0; i < state.payments.length; i++) { if (state.payments[i].id === pay.id) { dupPay = true; break; } }
+      if (dupPay) break;
+      state.payments.unshift(pay);
+      var target = null;
+      for (i = 0; i < state.debts.length; i++) {
+        if (state.debts[i].id === pay.debtId || state.debts[i].key === pay.key) { target = state.debts[i]; break; }
+      }
+      if (target) {
+        target.amount = Math.round((Number(target.amount) - Number(pay.amount)) * 100) / 100;
+        target.updatedAt = pay.at;
+        if (target.amount <= 0.004) {
+          state.debts = state.debts.filter(function (d) { return d !== target; });
+        }
+      }
+      break;
+
+    case 'debt.remove':
+      state.debts = state.debts.filter(function (d) { return d.id !== op.debtId; });
       break;
 
     case 'session.cancel':
@@ -181,7 +238,7 @@ function applyOp(state, op) {
 }
 
 function readState() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = sheet();
   var sh = ss.getSheetByName(STATE_SHEET);
   if (!sh) return null;
 
@@ -201,13 +258,14 @@ function readState() {
 function writeState(state) {
   state = ensureShape(state);
   appendLedger(state);      // بيحدّث meta.ledgerWritten
+  writeDebts(state);        // شيت المديونية
   maybeBackup(state);       // بيحدّث meta.lastBackup
   writeStateSheet(state);
   writeDaysIfChanged(state);
 }
 
 function writeStateSheet(state) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = sheet();
   var sh = ss.getSheetByName(STATE_SHEET) || ss.insertSheet(STATE_SHEET);
 
   var raw = JSON.stringify(state);
@@ -228,7 +286,7 @@ function writeDaysIfChanged(state) {
   var props = PropertiesService.getScriptProperties();
   if (props.getProperty('daysSig') === sig) return;
 
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = sheet();
   var sh = ss.getSheetByName(DAYS_SHEET) || ss.insertSheet(DAYS_SHEET);
 
   sh.clear();
@@ -250,7 +308,7 @@ function appendLedger(state) {
   var written = Number(state.meta.ledgerWritten || 0);
   if (ledger.length <= written) { state.meta.ledgerWritten = Math.min(written, ledger.length); return; }
 
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = sheet();
   var sh = ss.getSheetByName(LEDGER_SHEET) || ss.insertSheet(LEDGER_SHEET);
 
   if (sh.getLastRow() === 0) {
@@ -286,13 +344,36 @@ function timeOf(ts) {
   } catch (err) { return ''; }
 }
 
+/* ------------------------------ المديونية ------------------------------ */
+
+function writeDebts(state) {
+  var debts = state.debts || [];
+  var sig = JSON.stringify(debts.map(function (d) { return [d.name, d.amount]; }));
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('debtsSig') === sig) return;
+
+  var ss = sheet();
+  var sh = ss.getSheetByName(DEBTS_SHEET) || ss.insertSheet(DEBTS_SHEET);
+
+  sh.clear();
+  sh.getRange(1, 1, 1, 3).setValues([['الاسم', 'المبلغ المتبقي', 'آخر تحديث']]);
+
+  if (debts.length) {
+    var rows = debts.map(function (d) {
+      return [d.name || '', Number(d.amount) || 0, timeOf(d.updatedAt)];
+    });
+    sh.getRange(2, 1, rows.length, 3).setValues(rows);
+  }
+  props.setProperty('debtsSig', sig);
+}
+
 /* ------------------------------ النسخة الاحتياطية ------------------------------ */
 
 function maybeBackup(state) {
   var today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   if (state.meta.lastBackup === today) return;
 
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = sheet();
   var sh = ss.getSheetByName(BACKUP_SHEET) || ss.insertSheet(BACKUP_SHEET);
 
   var existing = [];

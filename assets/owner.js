@@ -22,6 +22,7 @@
       bindProfits();
       bindSettings();
       bindLog();
+      bindDebts();
 
       renderAll();
       setInterval(tick, 1000);
@@ -124,10 +125,13 @@
     setText('[data-stat="total"]', App.fmtMoney(Store.totalProfit()));
     setText('[data-stat="total2"]', App.fmtMoney(Store.totalProfit()));
     setText('[data-stat="daysCount"]', String(s.days.length));
+    setText('[data-stat="debt"]', App.fmtMoney(Store.totalDebt()));
+    setText('[data-stat="debtPaid"]', App.fmtMoney(Store.debtPaidToday()));
     setText('[data-today-note]', entries.length ? 'إجمالي النهارده ' + App.fmtMoney(revenue) + ' ' + settings.currency : 'لسه مفيش جلسات خلصت النهارده');
 
     renderToday(entries, settings);
     renderSummary();
+    renderDebts();
     renderLog();
     renderBackupInfo();
     renderDevList();
@@ -143,13 +147,17 @@
       return;
     }
     body.innerHTML = entries.map(function (e) {
+      var paid = (e.paid != null) ? Number(e.paid) : Number(e.amount) || 0;
+      var due = (e.due != null) ? Number(e.due) : 0;
       return '<tr>' +
-        '<td>' + App.escapeHtml(e.deviceName) + '</td>' +
+        '<td>' + App.escapeHtml(e.deviceName) + (e.customer ? '<br><small class="who">' + App.escapeHtml(e.customer) + '</small>' : '') + '</td>' +
         '<td>' + (e.mode === 'timed' ? 'محدد ' + e.plannedMin + 'د' : 'مفتوح') + '</td>' +
         '<td class="num">' + hm(e.startedAt) + '</td>' +
         '<td class="num">' + hm(e.endedAt) + '</td>' +
         '<td class="num">' + Math.round(e.minutes) + ' د</td>' +
         '<td class="num">' + App.fmtMoney(e.amount) + '</td>' +
+        '<td class="num">' + App.fmtMoney(paid) + '</td>' +
+        '<td class="num">' + (due > 0 ? '<span class="tag badge-warn">' + App.fmtMoney(due) + '</span>' : '—') + '</td>' +
         '</tr>';
     }).join('');
   }
@@ -235,6 +243,8 @@
     setText('[data-day-elec]', '− ' + App.fmtMoney(elec) + ' ' + settings.currency);
     setText('[data-day-other]', '− ' + App.fmtMoney(other) + ' ' + settings.currency);
     setText('[data-day-net]', App.fmtMoney(net) + ' ' + settings.currency);
+    setText('[data-day-debtpaid]', App.fmtMoney(Store.debtPaidToday()) + ' ' + settings.currency);
+    setText('[data-day-debt]', App.fmtMoney(Store.totalDebt()) + ' ' + settings.currency);
 
     var note = document.getElementById('dayNote');
     note.textContent = rec
@@ -526,12 +536,14 @@
 
     var list = filteredEntries();
     var shown = list.slice(0, 200);
-    var total = list.reduce(function (a, e) { return a + (Number(e.amount) || 0); }, 0);
+    var total = list.reduce(function (a, e) { return a + ((e.paid != null) ? Number(e.paid) : Number(e.amount) || 0); }, 0);
+    var dueTotal = list.reduce(function (a, e) { return a + (Number(e.due) || 0); }, 0);
     var mins = list.reduce(function (a, e) { return a + (Number(e.minutes) || 0); }, 0);
 
     setText('[data-log-count]', String(list.length));
     setText('[data-log-total]', App.fmtMoney(total));
     setText('[data-log-minutes]', App.fmtDuration(mins));
+    setText('[data-log-due]', App.fmtMoney(dueTotal));
 
     if (!list.length) {
       body.innerHTML = '<tr><td colspan="7"><div class="empty">مفيش جلسات مطابقة للفلتر ده</div></td></tr>';
@@ -539,14 +551,18 @@
     }
 
     body.innerHTML = shown.map(function (e) {
+      var paid = (e.paid != null) ? Number(e.paid) : Number(e.amount) || 0;
+      var due = (e.due != null) ? Number(e.due) : 0;
       return '<tr>' +
         '<td>' + App.dayLabel(e.day) + '</td>' +
-        '<td>' + App.escapeHtml(e.deviceName) + '</td>' +
+        '<td>' + App.escapeHtml(e.deviceName) + (e.customer ? '<br><small class="who">' + App.escapeHtml(e.customer) + '</small>' : '') + '</td>' +
         '<td>' + (e.mode === 'timed' ? 'محدد ' + (e.plannedMin || '') + 'د' : 'مفتوح') + '</td>' +
         '<td class="num">' + hm(e.startedAt) + '</td>' +
         '<td class="num">' + hm(e.endedAt) + '</td>' +
         '<td class="num">' + Math.round(e.minutes) + ' د</td>' +
         '<td class="num">' + App.fmtMoney(e.amount) + '</td>' +
+        '<td class="num">' + App.fmtMoney(paid) + '</td>' +
+        '<td class="num">' + (due > 0 ? '<span class="tag badge-warn">' + App.fmtMoney(due) + '</span>' : '—') + '</td>' +
         '</tr>';
     }).join('') + (list.length > shown.length
       ? '<tr><td colspan="7"><div class="empty">بيتم عرض أول 200 جلسة — استخدم الفلتر لتضييق النتيجة</div></td></tr>'
@@ -556,10 +572,11 @@
   function exportLogCsv() {
     var list = filteredEntries();
     if (!list.length) { App.toast('مفيش جلسات تتصدر', 'warn'); return; }
-    var head = ['التاريخ', 'الجهاز', 'النوع', 'من', 'إلى', 'الدقايق', 'سعر الساعة', 'المبلغ'];
+    var head = ['التاريخ', 'الجهاز', 'الزبون', 'النوع', 'من', 'إلى', 'الدقايق', 'سعر الساعة', 'المستحق', 'المدفوع', 'الباقي'];
     var rows = list.map(function (e) {
-      return [e.day, e.deviceName, e.mode === 'timed' ? 'محدد' : 'مفتوح',
-        hm(e.startedAt), hm(e.endedAt), Math.round(e.minutes), e.rate, e.amount];
+      var paid = (e.paid != null) ? Number(e.paid) : Number(e.amount) || 0;
+      return [e.day, e.deviceName, e.customer || '', e.mode === 'timed' ? 'محدد' : 'مفتوح',
+        hm(e.startedAt), hm(e.endedAt), Math.round(e.minutes), e.rate, e.amount, paid, (e.due || 0)];
     });
     var csv = '\ufeff' + [head].concat(rows).map(function (r) { return r.join(','); }).join('\n');
     var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -569,6 +586,76 @@
     a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
     App.toast('تم تصدير ' + list.length + ' جلسة');
+  }
+
+  /* ============================ المديونون ============================ */
+
+  var debtQuery = '';
+
+  function bindDebts() {
+    var search = document.getElementById('debtSearch');
+    if (search) {
+      search.addEventListener('input', function () { debtQuery = search.value.trim(); renderDebts(); });
+    }
+    var list = document.getElementById('debtList');
+    if (list) {
+      list.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-pay-debt]');
+        if (!btn) return;
+        var id = btn.getAttribute('data-pay-debt');
+        var debt = (DB.state.debts || []).filter(function (d) { return d.id === id; })[0];
+        if (!debt) return;
+        App.openDebtPayModal(debt, renderDebts);
+      });
+    }
+    var csv = document.getElementById('debtCsvBtn');
+    if (csv) csv.addEventListener('click', exportDebtsCsv);
+  }
+
+  function renderDebts() {
+    var list = document.getElementById('debtList');
+    if (!list) return;
+    var debts = Store.debtsList();
+    var q = debtQuery.trim();
+    var shown = q
+      ? debts.filter(function (d) {
+          return (d.key || '').indexOf(DB.normName(q)) >= 0 || App.similarity(q, d.name) >= 0.45;
+        }).sort(function (a, b) { return App.similarity(q, b.name) - App.similarity(q, a.name); })
+      : debts;
+
+    setText('[data-debt-total]', App.fmtMoney(Store.totalDebt()));
+    setText('[data-debt-count]', String(debts.length));
+    setText('[data-debt-shown]', String(shown.length));
+
+    if (!shown.length) {
+      list.innerHTML = '<div class="empty">' + (debts.length ? 'مفيش اسم مطابق للبحث' : 'مفيش مديونيات — تمام 👌') + '</div>';
+      return;
+    }
+
+    list.innerHTML = shown.map(function (d) {
+      return '<div class="debt-row">' +
+        '<div class="debt-who"><b>' + App.escapeHtml(d.name) + '</b>' +
+        '<small>' + (d.updatedAt ? 'آخر حركة ' + App.dayLabel(App.dayKey(d.updatedAt)) : '') + '</small></div>' +
+        '<div class="debt-amt">' + App.fmtMoney(d.amount) + ' <small>' + DB.state.settings.currency + '</small></div>' +
+        '<button class="btn btn-primary btn-sm" data-pay-debt="' + d.id + '">سداد</button>' +
+        '</div>';
+    }).join('');
+  }
+
+  function exportDebtsCsv() {
+    var debts = Store.debtsList();
+    if (!debts.length) { App.toast('مفيش مديونيات تتصدر', 'warn'); return; }
+    var rows = [['الاسم', 'المتبقي', 'آخر تحديث']].concat(debts.map(function (d) {
+      return [d.name, d.amount, App.dayKey(d.updatedAt || Date.now())];
+    }));
+    var csv = '\ufeff' + rows.map(function (r) { return r.join(','); }).join('\n');
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'cyber-milano-debts-' + App.dayKey(Date.now()) + '.csv';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    App.toast('تم تصدير ' + debts.length + ' مديون');
   }
 
   /* ============================ الملخص والنسخ ============================ */
