@@ -249,20 +249,13 @@
     <div class="card panel-card">
       <h3>قاعدة بيانات Google Sheets</h3>
       <p class="hint">
-        دلوقتي البيانات بتتخزن على الجهاز نفسه (localStorage). لما المكان يعمل إيميل، اتبع خطوات ملف
-        <b>README</b> وبعدها الصق رابط الـ Web App هنا، وشغّل «جوجل شيت» — وقتها المالك والموظف هيشوفوا نفس البيانات من أي جهاز.
+        كل البيانات بتتحفظ على جوجل شيت المكان، والمالك والموظف بيشوفوا نفس البيانات من أي جهاز. الرابط متظبط جاهز — استخدم الخانات دي بس لو احتجت تغيّره.
       </p>
       <label class="field"><span>رابط Web App (Apps Script)</span>
         <input id="sheetUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" dir="ltr">
       </label>
       <label class="field"><span>كلمة السر المشتركة (اختياري)</span>
         <input id="sheetToken" type="text" placeholder="token" dir="ltr">
-      </label>
-      <label class="field"><span>مكان التخزين</span>
-        <select id="modeSel">
-          <option value="local">على الجهاز (localStorage)</option>
-          <option value="sheets">Google Sheets</option>
-        </select>
       </label>
       <div class="row">
         <button class="btn btn-primary" id="saveSheetsBtn">حفظ الإعداد</button>

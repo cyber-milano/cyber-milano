@@ -238,7 +238,6 @@
     document.getElementById('rateInput').value = s.hourlyRate;
     document.getElementById('sheetUrl').value = DB.config.sheetsEndpoint || '';
     document.getElementById('sheetToken').value = DB.config.sheetsToken || '';
-    document.getElementById('modeSel').value = DB.config.mode;
   }
 
   /* ============================ الأجهزة ============================ */
@@ -385,17 +384,11 @@
     document.getElementById('saveSheetsBtn').addEventListener('click', function () {
       var url = document.getElementById('sheetUrl').value.trim();
       var token = document.getElementById('sheetToken').value.trim();
-      var mode = document.getElementById('modeSel').value;
-      if (mode === 'sheets' && !url) { App.toast('حط رابط الـ Web App الأول', 'warn'); return; }
-      DB.setMode(mode, url, token);
-      if (mode === 'sheets') {
-        DB.commit();               // يرفع الحالة الحالية على الشيت
-        DB.startPolling(15000);
-        App.toast('تم التحويل لجوجل شيت — البيانات اتزامنت');
-      } else {
-        DB.stopPolling();
-        App.toast('رجعنا للتخزين على الجهاز');
-      }
+      if (!url) { App.toast('حط رابط الـ Web App الأول', 'warn'); return; }
+      DB.setMode('sheets', url, token);
+      DB.commit();                 // يرفع الحالة الحالية على الشيت
+      DB.startPolling(15000);
+      App.toast('تم الحفظ — البيانات على جوجل شيت');
     });
 
     document.getElementById('testSheetsBtn').addEventListener('click', function () {
@@ -406,8 +399,6 @@
         App.toast(r.hasData ? 'الاتصال تمام — فيه بيانات محفوظة' : 'الاتصال تمام — الشيت فاضي');
       }).catch(function (e) {
         App.toast('الاتصال فشل: ' + (e.message || e), 'warn');
-      }).then(function () {
-        DB.setMode(document.getElementById('modeSel').value, url, document.getElementById('sheetToken').value.trim());
       });
     });
 

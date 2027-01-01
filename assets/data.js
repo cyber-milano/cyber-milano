@@ -33,7 +33,6 @@
       if (raw) {
         var o = JSON.parse(raw);
         if (o && typeof o === 'object') {
-          if (o.mode === 'sheets' || o.mode === 'local') config.mode = o.mode;
           if (o.sheetsEndpoint) config.sheetsEndpoint = o.sheetsEndpoint;
           if (o.sheetsToken) config.sheetsToken = o.sheetsToken;
         }
@@ -238,7 +237,7 @@
 
     /* ---------- إعدادات الاتصال ---------- */
     setMode: function (mode, endpoint, token) {
-      config.mode = mode === 'sheets' ? 'sheets' : 'local';
+      config.mode = 'sheets';   // جوجل شيت هو المكان الوحيد للتخزين
       if (typeof endpoint === 'string') config.sheetsEndpoint = endpoint.trim();
       if (typeof token === 'string') config.sheetsToken = token.trim();
       writeConfig();
