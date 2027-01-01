@@ -144,7 +144,6 @@ function applyOp(state, op) {
           }
           if (debt) {
             debt.amount = Math.round((Number(debt.amount) + Number(rec.due)) * 100) / 100;
-            debt.name = rec.customer || debt.name;
             debt.updatedAt = rec.endedAt || Date.now();
           } else {
             state.debts.push({
