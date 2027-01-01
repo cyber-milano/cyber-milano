@@ -2,7 +2,7 @@
    الواجهة (HTML/CSS/JS/الخطوط/الأيقونات) من الكاش = فتح سريع وبدون نت.
    بيانات جوجل شيت دايمًا من الشبكة — مفيش أي كاش لطلبات Apps Script. */
 
-const VERSION = 'milano-v5';
+const VERSION = 'milano-v6';
 const SHELL = VERSION + '-shell';
 const FONTS = VERSION + '-fonts';
 
@@ -14,6 +14,7 @@ const PRECACHE = [
   './assets/styles.css',
   './assets/data.js',
   './assets/core.js',
+  './assets/splash.js',
   './assets/employee.js',
   './assets/owner.js',
   './icons/icon-192.png',

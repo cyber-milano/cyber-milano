@@ -10,6 +10,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/styles.css">
+<script>
+/* شاشة الافتتاح: مرة واحدة في الجلسة — ولو السكربت اتأخر بنرفع الحجب بعد 3 ثواني */
+try { if (!sessionStorage.getItem('cm-splash-v1')) { document.documentElement.classList.add('cm-splashing'); } } catch (e) {}
+setTimeout(function () { document.documentElement.classList.remove('cm-splashing'); }, 3200);
+</script>
+<script src="assets/splash.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -36,7 +42,7 @@
       </div>
     </div>
     <div class="topbar-tools">
-      <span class="pill sync-pill is-online" id="syncPill"><span class="sync-dot"></span><b data-sync-text>متصل</b></span>
+      <span class="pill sync-pill is-online" id="syncPill"><svg class="m-load" viewBox="0 0 120 120" aria-hidden="true"><path d="M24 98 L24 22 L60 62 L96 22 L96 98"/></svg><span class="sync-dot"></span><b data-sync-text>متصل</b></span>
       <span class="pill"><span class="pill-dot"></span><b data-clock>--:--:--</b></span>
       <span class="pill">الساعة <b data-rate>0.00</b> ج.م</span>
       <button class="link-btn" id="debtBtn" type="button">مديونية</button>

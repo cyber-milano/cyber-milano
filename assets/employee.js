@@ -8,6 +8,7 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     DB.init().then(function () {
+      if (window.CyberSplash) window.CyberSplash.ready();
       grid = document.getElementById('grid');
       App.mountDevices(grid, {});
       paintChrome();
@@ -19,7 +20,10 @@
         if (grid.__render) grid.__render();
       });
 
-      DB.onStatus(paintSync);
+      DB.onStatus(function (st) {
+        paintSync(st);
+        if (window.CyberSplash && (st.lastSyncAt || !st.online)) window.CyberSplash.dataReady();
+      });
 
       DB.onError(function (err) {
         App.toast('مشكلة في الحفظ: ' + (err && err.message ? err.message : 'غير معروف'), 'warn');
