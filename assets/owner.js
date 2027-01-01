@@ -82,8 +82,11 @@
     if (input) { input.value = ''; input.focus(); }
   }
 
+  var pinChanging = false;   // الجهاز ده هو اللي بيغيّر الرقم دلوقتي → مايقفلش نفسه
+
   /** الرقم اتغير على الشيت؟ نقفل الجهاز ده ويطلب الجديد */
   function checkPinChange() {
+    if (pinChanging) { markPinSeen(); return; }
     var seen = pinSeen();
     var cur = String((DB.state.settings || {}).pin || '');
     if (seen === null) { markPinSeen(); return; }
@@ -458,8 +461,10 @@
       var b = document.getElementById('pinNew2').value.trim();
       if (a.length < 4) { App.toast('PIN لازم 4 أرقام على الأقل', 'warn'); return; }
       if (a !== b) { App.toast('الرقمين مش زي بعض', 'warn'); return; }
+      pinChanging = true;
       Store.setSetting('pin', a);
       markPinSeen();
+      setTimeout(function () { pinChanging = false; }, 2000);
       document.getElementById('pinNew').value = '';
       document.getElementById('pinNew2').value = '';
       App.toast('تم تغيير PIN — بيسري على كل الأجهزة');
