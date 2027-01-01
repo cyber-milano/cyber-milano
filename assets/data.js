@@ -10,11 +10,21 @@
   var CONFIG_KEY = 'cyber-milano-config';
   var STATE_KEY = 'cyber-milano-state-v1';
 
-  /* إعدادات الاتصال — بتتحفظ في localStorage لوحدها */
+  /* ------------------------------------------------------------------
+     إعدادات الاتصال — الافتراضي إن كل البيانات على Google Sheets
+     (شيت «سايبر ميلانو — قاعدة البيانات» على حساب milanoc043@gmail.com).
+     لو المالك غيّر الرابط من لوحة المالك، القيمة المحفوظة هي اللي بتشتغل.
+     ------------------------------------------------------------------ */
+  var DEFAULTS = {
+    mode: 'sheets',   // 'sheets' = جوجل شيت  |  'local' = تخزين المتصفح
+    sheetsEndpoint: 'https://script.google.com/macros/s/AKfycbx7ilu26UWG4Gix8uIzNPaNSGmOZXN1NWrk_my-R_de0GsHnhLJjOF4vTQ7CvsdFFPWGA/exec',
+    sheetsToken: 'MILANO-2027'
+  };
+
   var config = {
-    mode: 'local',        // 'local'  أو  'sheets'
-    sheetsEndpoint: '',   // رابط Web App بتاع Apps Script
-    sheetsToken: ''       // كلمة سر اختيارية بين الموقع والسكريبت
+    mode: DEFAULTS.mode,
+    sheetsEndpoint: DEFAULTS.sheetsEndpoint,
+    sheetsToken: DEFAULTS.sheetsToken
   };
 
   function readConfig() {
@@ -23,9 +33,9 @@
       if (raw) {
         var o = JSON.parse(raw);
         if (o && typeof o === 'object') {
-          config.mode = o.mode === 'sheets' ? 'sheets' : 'local';
-          config.sheetsEndpoint = o.sheetsEndpoint || '';
-          config.sheetsToken = o.sheetsToken || '';
+          if (o.mode === 'sheets' || o.mode === 'local') config.mode = o.mode;
+          if (o.sheetsEndpoint) config.sheetsEndpoint = o.sheetsEndpoint;
+          if (o.sheetsToken) config.sheetsToken = o.sheetsToken;
         }
       }
     } catch (e) { /* ignore */ }
@@ -119,9 +129,11 @@
     save: function (state) {
       var url = config.sheetsEndpoint;
       if (!url) return Promise.resolve();
-      // text/plain مقصودة: بتخلي Apps Script يشتغل من غير CORS preflight
+      // text/plain + no-cors: Apps Script بيحوّل الطلب (302) لرابط تاني،
+      // والوضع ده بيخلي المتصفح يبعته ويستقبل التحويل من غير ما يرفضه CORS.
       return fetch(url, {
         method: 'POST',
+        mode: 'no-cors',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'put',
@@ -129,7 +141,6 @@
           state: state
         })
       }).then(function (r) {
-        if (!r.ok) throw new Error('السيرفر رجّع ' + r.status);
         return r;
       });
     }
