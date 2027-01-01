@@ -9,6 +9,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
+<style>
+  /* خلفية سودة من أول بايت — مفيش فلاش أبيض قبل الانميشن */
+  html { background: #05060d; color-scheme: dark; }
+  html.cm-splashing, html.cm-splashing body { background: #05060d; }
+  html.cm-splashing body > *:not(.splash) { opacity: 0 !important; }
+</style>
 <link rel="stylesheet" href="assets/styles.css">
 <script>
 /* شاشة الافتتاح: مرة واحدة في الجلسة — ولو السكربت اتأخر بنرفع الحجب بعد 3 ثواني */

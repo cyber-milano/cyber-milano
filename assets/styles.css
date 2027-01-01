@@ -1042,7 +1042,7 @@ html.cm-splashing body > *:not(.splash) { opacity: 0 !important; }
 .splash.out { opacity: 0; transform: scale(1.06); transition: opacity .42s ease, transform .42s ease; }
 .splash-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; animation: cmCam 2.4s ease-out forwards; }
 .splash-m { width: 190px; height: 190px; overflow: visible; }
-.m-ghost { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.m-ghost { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; animation: cmFade .45s 1.15s ease forwards; }
 .m-line {
   fill: none; stroke: url(#cmGrad); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 330; stroke-dashoffset: 330;
