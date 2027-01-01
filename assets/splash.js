@@ -69,7 +69,8 @@
   }
 
   function finish() {
-    if (finished || !el) return;
+    if (finished) return;
+    if (!el) { document.documentElement.classList.remove('cm-splashing'); return; }
     if (!dataReady) return;                     // مستنيين أول تحميل للبيانات
     finished = true;
     var left = MIN_MS - (Date.now() - startedAt);

@@ -10,10 +10,11 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
 <style>
-  /* خلفية سودة من أول بايت — مفيش فلاش أبيض قبل الانميشن */
+  /* خلفية سودة من أول بايت (تحت خلفية التطبيق نفسها) — مفيش فلاش أبيض */
   html { background: #05060d; color-scheme: dark; }
-  html.cm-splashing, html.cm-splashing body { background: #05060d; }
-  html.cm-splashing body > *:not(.splash) { opacity: 0 !important; }
+  /* إخفاء مؤقت لثانية وثمن بس، وبيرجع لوحده حتى لو سكربت الشاشة فشل */
+  @keyframes cmRevealApp { to { opacity: 1; } }
+  html.cm-splashing body > *:not(.splash) { opacity: 0; animation: cmRevealApp .01s 1.8s linear forwards; }
 </style>
 <link rel="stylesheet" href="assets/styles.css">
 <script>
