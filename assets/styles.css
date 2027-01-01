@@ -1082,7 +1082,6 @@ td.num, th.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .splash-load { width: 132px; height: 3px; margin-top: 14px; border-radius: 999px; background: rgba(255, 255, 255, .07); overflow: hidden; opacity: 0; animation: cmFade .45s 2.75s ease forwards; }
 .splash-bar { display: block; height: 100%; width: 40%; border-radius: 999px; background: linear-gradient(90deg, #22e6ff, #7a5cff, #ff2ec4);
   box-shadow: 0 0 10px rgba(34, 230, 255, .5); animation: cmBar 1.3s ease-in-out infinite; }
-.splash-status { margin: 8px 0 0; font-size: 11.5px; color: #8fb6cc; opacity: 0; animation: cmFade .45s 2.9s ease forwards; letter-spacing: .02em; }
 @keyframes cmBar { 0% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
 /* الحرف بيهدأ بعد التكوين: نبض خفيف بس، مفيش إعادة رسم */
 .splash.is-loading .m-line { animation: cmDraw 2.4s cubic-bezier(.55, .02, .35, 1) forwards, cmPulse 2.2s 2.45s ease-in-out infinite; }

@@ -55,7 +55,6 @@
       '<p class="splash-name">سايبر ميلانو</p>' +
       '<p class="splash-sub">CYBER MILANO</p>' +
       '<div class="splash-load"><span class="splash-bar"></span></div>' +
-      '<p class="splash-status" data-status>بيحمّل البيانات…</p>' +
     '</div>';
 
   function mount() {
