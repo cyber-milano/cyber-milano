@@ -110,7 +110,9 @@
 
     if (isUnlocked()) gate.classList.add('hidden');
     if (pinSeen() === null) markPinSeen();
-    if (DB.state.settings.pin === '1234') {
+    if (!DB.hasSynced()) {
+      hint.textContent = 'أول مرة على الجهاز ده محتاجة نت عشان نتأكد من الرقم.';
+    } else if (DB.state.settings.pin === '1234') {
       hint.textContent = 'الرقم الافتراضي: 1234 — غيّره من الإعدادات بعد ما تدخل.';
     } else {
       hint.textContent = 'الرقم بيتأكد من الشيت — أي تغيير بيسري على كل الأجهزة.';
