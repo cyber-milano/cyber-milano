@@ -11,8 +11,8 @@
   var finished = false;
   var shellReady = false;
   var dataReady = false;
-  var MIN_MS = 1500;   // أقل مدة عرض
-  var MAX_MS = 3000;   // أقصى مدة — بعدها تختفي مهما حصل
+  var MIN_MS = 3600;   // أقل مدة عرض (الرسم + الاسم + وقفة التحميل)
+  var MAX_MS = 3900;   // أقصى مدة — بعدها تختفي مهما حصل
 
   function seen() {
     try { return sessionStorage.getItem(KEY) === '1'; } catch (e) { return false; }

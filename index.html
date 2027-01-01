@@ -14,13 +14,13 @@
   body { background: #05060d; }
   /* إخفاء مؤقت لثانية وثمن بس، وبيرجع لوحده حتى لو سكربت الشاشة فشل */
   @keyframes cmRevealApp { to { opacity: 1; } }
-  html.cm-splashing body > *:not(.splash) { opacity: 0; animation: cmRevealApp .01s 1.8s linear forwards; }
+  html.cm-splashing body > *:not(.splash) { opacity: 0; animation: cmRevealApp .01s 4.6s linear forwards; }
 </style>
 <link rel="stylesheet" href="assets/styles.css">
 <script>
 /* شاشة الافتتاح: مرة واحدة في الجلسة — ولو السكربت اتأخر بنرفع الحجب بعد 3 ثواني */
 try { if (!sessionStorage.getItem('cm-splash-v1')) { document.documentElement.classList.add('cm-splashing'); } } catch (e) {}
-setTimeout(function () { document.documentElement.classList.remove('cm-splashing'); }, 3200);
+setTimeout(function () { document.documentElement.classList.remove('cm-splashing'); }, 5200);
 </script>
 <script src="assets/splash.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
